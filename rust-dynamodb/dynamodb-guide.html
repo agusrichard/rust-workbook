@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DynamoDB Reading Guide</title>
+<style>
+  :root {
+    --bg: #fbfaf7;
+    --surface: #ffffff;
+    --text: #23262b;
+    --muted: #5d636d;
+    --border: #e4e1da;
+    --accent: #2f6fdb;
+    --accent-soft: #e9f0fc;
+    --tip: #1f7a4d;
+    --tip-soft: #e8f5ee;
+    --warn: #a35a00;
+    --warn-soft: #fdf2e2;
+    --code-bg: #f3f1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16181c;
+      --surface: #1d2025;
+      --text: #e6e6e3;
+      --muted: #a2a7ae;
+      --border: #30343b;
+      --accent: #7aa7f5;
+      --accent-soft: #1f2a3d;
+      --tip: #6fd09d;
+      --tip-soft: #1b2e25;
+      --warn: #f0b062;
+      --warn-soft: #33281a;
+      --code-bg: #24272d;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #16181c; --surface: #1d2025; --text: #e6e6e3; --muted: #a2a7ae;
+    --border: #30343b; --accent: #7aa7f5; --accent-soft: #1f2a3d;
+    --tip: #6fd09d; --tip-soft: #1b2e25; --warn: #f0b062; --warn-soft: #33281a;
+    --code-bg: #24272d;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 17px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 16px 96px; }
+
+  header { margin-bottom: 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 8px 0 12px; }
+  .lede { font-size: 19px; color: var(--muted); margin: 0; }
+
+  h2 {
+    font-size: 26px; line-height: 1.3; margin: 64px 0 12px;
+    padding-top: 16px; border-top: 1px solid var(--border);
+  }
+  h2 .num { color: var(--accent); margin-right: 8px; }
+  h3 { font-size: 19px; margin: 32px 0 8px; }
+  p { margin: 0 0 16px; }
+  ul, ol { padding-left: 24px; margin: 0 0 16px; }
+  li { margin-bottom: 6px; }
+  a { color: var(--accent); }
+  strong { font-weight: 650; }
+
+  nav.toc {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px 24px;
+  }
+  nav.toc h4 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  nav.toc ol { columns: 2; column-gap: 32px; margin: 0; padding-left: 20px; }
+  nav.toc li { margin-bottom: 4px; break-inside: avoid; }
+  nav.toc a { text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  @media (max-width: 560px) { nav.toc ol { columns: 1; } h1 { font-size: 32px; } }
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .88em; background: var(--code-bg); padding: 2px 6px; border-radius: 4px;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 18px; overflow-x: auto; margin: 0 0 20px; line-height: 1.55;
+  }
+  pre code { background: none; padding: 0; font-size: 14px; }
+  .c { color: var(--muted); }
+
+  .callout {
+    border-radius: 10px; padding: 14px 18px; margin: 20px 0;
+    background: var(--accent-soft); border-left: 4px solid var(--accent);
+  }
+  .callout.tip { background: var(--tip-soft); border-color: var(--tip); }
+  .callout.warn { background: var(--warn-soft); border-color: var(--warn); }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .callout .label { font-weight: 700; display: block; margin-bottom: 4px; }
+
+  .table-wrap { overflow-x: auto; margin: 0 0 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--surface); }
+  th, td { text-align: left; padding: 10px 12px; border: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--code-bg); font-weight: 650; }
+  td code { white-space: nowrap; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 0 0 20px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card b { display: block; margin-bottom: 4px; }
+  .card span { color: var(--muted); font-size: 15px; }
+
+  figure { margin: 24px 0; }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { color: var(--muted); font-size: 14px; text-align: center; margin-top: 8px; }
+  svg .box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+  svg .hl { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+  svg .t { fill: var(--text); font: 14px -apple-system, "Segoe UI", sans-serif; }
+  svg .tm { fill: var(--muted); font: 12px -apple-system, "Segoe UI", sans-serif; }
+  svg .tb { fill: var(--text); font: 600 14px -apple-system, "Segoe UI", sans-serif; }
+  svg .line { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+  svg .arrowhead { fill: var(--muted); }
+
+  dl { margin: 0 0 16px; }
+  dt { font-weight: 650; margin-top: 12px; }
+  dd { margin: 2px 0 0 0; color: var(--muted); }
+
+  footer { margin-top: 64px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--border); padding-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">Reading guide</div>
+  <h1>Understanding Amazon DynamoDB</h1>
+  <p class="lede">A friendly walkthrough of what DynamoDB is, how it stores your data, and how to design tables that stay fast at any size. No prior NoSQL experience needed.</p>
+</header>
+
+<nav class="toc">
+  <h4>Contents</h4>
+  <ol>
+    <li><a href="#what">What is DynamoDB?</a></li>
+    <li><a href="#basics">Tables, items &amp; attributes</a></li>
+    <li><a href="#keys">Primary keys</a></li>
+    <li><a href="#partitions">How data is stored</a></li>
+    <li><a href="#reading">Reading data</a></li>
+    <li><a href="#writing">Writing data</a></li>
+    <li><a href="#indexes">Secondary indexes</a></li>
+    <li><a href="#consistency">Consistency</a></li>
+    <li><a href="#capacity">Capacity &amp; pricing</a></li>
+    <li><a href="#modeling">Data modeling</a></li>
+    <li><a href="#features">Extra features</a></li>
+    <li><a href="#rust">Using it from Rust</a></li>
+    <li><a href="#gotchas">Limits &amp; gotchas</a></li>
+    <li><a href="#glossary">Cheat sheet</a></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<h2 id="what"><span class="num">1</span>What is DynamoDB?</h2>
+<p><strong>Amazon DynamoDB</strong> is a fully managed NoSQL database from AWS. You create a table, put data in, and read it back. AWS handles the servers, replication, patching, and scaling for you.</p>
+<p>Its main promise is <strong>consistent, single-digit millisecond performance at any scale</strong>. A table with 100 items and one with 100 billion items should answer a well-designed request in roughly the same time.</p>
+
+<div class="cards">
+  <div class="card"><b>Serverless</b><span>No instances to size or maintain. You pay for requests and storage.</span></div>
+  <div class="card"><b>Key-value + document</b><span>Look things up by key; store nested JSON-like data.</span></div>
+  <div class="card"><b>Highly available</b><span>Data is replicated across three Availability Zones automatically.</span></div>
+  <div class="card"><b>Scales horizontally</b><span>Data is split across many partitions behind the scenes.</span></div>
+</div>
+
+<h3>When it's a great fit</h3>
+<ul>
+  <li>You know your <strong>access patterns</strong> up front (e.g. "get a user by ID", "list a user's orders by date").</li>
+  <li>You need predictable low latency under heavy or spiky traffic.</li>
+  <li>Serverless apps (Lambda, API Gateway), session stores, shopping carts, gaming leaderboards, IoT data, event logs.</li>
+</ul>
+
+<h3>When to think twice</h3>
+<ul>
+  <li>You need flexible, ad-hoc queries or complex joins and aggregations (a relational database or a data warehouse fits better).</li>
+  <li>Your access patterns are unknown or change constantly.</li>
+  <li>You need full-text search (pair it with OpenSearch instead).</li>
+</ul>
+
+<div class="callout">
+  <span class="label">The big mindset shift</span>
+  <p>In SQL you design your <em>data</em> first, then write whatever queries you need. In DynamoDB you design around your <em>queries</em> first, then shape the data so each query is a cheap, direct lookup.</p>
+</div>
+
+<!-- 2 -->
+<h2 id="basics"><span class="num">2</span>Tables, items &amp; attributes</h2>
+<p>DynamoDB has only three building blocks:</p>
+<div class="table-wrap">
+<table>
+  <tr><th>DynamoDB</th><th>Roughly like in SQL</th><th>What it is</th></tr>
+  <tr><td><strong>Table</strong></td><td>Table</td><td>A collection of items.</td></tr>
+  <tr><td><strong>Item</strong></td><td>Row</td><td>A single record, up to 400 KB.</td></tr>
+  <tr><td><strong>Attribute</strong></td><td>Column</td><td>A named value on an item.</td></tr>
+</table>
+</div>
+<p>The key difference: tables are <strong>schemaless</strong> apart from the primary key. Two items in the same table can have completely different attributes.</p>
+
+<pre><code><span class="c">// Two items in the same "Users" table</span>
+{ "userId": "u1", "name": "Ana",  "email": "ana@example.com" }
+{ "userId": "u2", "name": "Budi", "tags": ["admin", "beta"], "address": { "city": "Bandung" } }</code></pre>
+
+<h3>Data types</h3>
+<div class="table-wrap">
+<table>
+  <tr><th>Category</th><th>Types</th><th>Notes</th></tr>
+  <tr><td>Scalar</td><td><code>S</code> string, <code>N</code> number, <code>B</code> binary, <code>BOOL</code>, <code>NULL</code></td><td>Numbers are sent as strings over the wire to keep precision.</td></tr>
+  <tr><td>Document</td><td><code>L</code> list, <code>M</code> map</td><td>Can be nested, like JSON.</td></tr>
+  <tr><td>Set</td><td><code>SS</code>, <code>NS</code>, <code>BS</code></td><td>Unique values of one type, no ordering.</td></tr>
+</table>
+</div>
+
+<!-- 3 -->
+<h2 id="keys"><span class="num">3</span>Primary keys</h2>
+<p>Every table needs a primary key, and every item must have it. It uniquely identifies an item. There are two kinds:</p>
+
+<h3>Simple key: partition key only</h3>
+<p>One attribute, such as <code>userId</code>. Each value must be unique. Good for pure key-value lookups: "give me user <code>u1</code>".</p>
+
+<h3>Composite key: partition key + sort key</h3>
+<p>Two attributes together form the unique key. Many items can share the same partition key as long as their sort keys differ. Items with the same partition key are stored together and <strong>kept sorted by the sort key</strong>.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>customerId <small>(partition key)</small></th><th>orderDate <small>(sort key)</small></th><th>total</th></tr>
+  <tr><td>c-100</td><td>2026-01-04</td><td>42.00</td></tr>
+  <tr><td>c-100</td><td>2026-03-18</td><td>17.50</td></tr>
+  <tr><td>c-100</td><td>2026-11-02</td><td>99.90</td></tr>
+  <tr><td>c-200</td><td>2026-02-11</td><td>8.25</td></tr>
+</table>
+</div>
+<p>With this design you can ask "all orders for <code>c-100</code> in 2026, newest first" in a single, efficient request.</p>
+
+<div class="callout tip">
+  <span class="label">Tip</span>
+  <p>The group of items that share one partition key is called an <strong>item collection</strong>. Think of it as a small, sorted folder you can read in one go.</p>
+</div>
+
+<!-- 4 -->
+<h2 id="partitions"><span class="num">4</span>How data is stored</h2>
+<p>Under the hood, DynamoDB splits a table across many <strong>partitions</strong>: chunks of storage on SSDs, each replicated across three Availability Zones. To decide where an item goes, it runs the partition key through a hash function.</p>
+
+<figure>
+<svg viewBox="0 0 720 260" role="img" aria-label="Partition key is hashed to select one of several partitions">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <rect class="box" x="10" y="100" width="160" height="60" rx="8"/>
+  <text class="tb" x="90" y="126" text-anchor="middle">Item</text>
+  <text class="tm" x="90" y="146" text-anchor="middle">customerId = "c-100"</text>
+
+  <path class="line" d="M170 130 H230" marker-end="url(#ah)"/>
+
+  <rect class="hl" x="232" y="100" width="140" height="60" rx="8"/>
+  <text class="tb" x="302" y="126" text-anchor="middle">hash("c-100")</text>
+  <text class="tm" x="302" y="146" text-anchor="middle">picks a partition</text>
+
+  <path class="line" d="M372 130 C420 130 420 40 470 40" marker-end="url(#ah)" stroke-dasharray="4 4"/>
+  <path class="line" d="M372 130 H470" marker-end="url(#ah)"/>
+  <path class="line" d="M372 130 C420 130 420 220 470 220" marker-end="url(#ah)" stroke-dasharray="4 4"/>
+
+  <rect class="box" x="472" y="14" width="230" height="52" rx="8"/>
+  <text class="t" x="490" y="45">Partition A</text>
+  <text class="tm" x="690" y="45" text-anchor="end">c-200, c-731…</text>
+
+  <rect class="hl" x="472" y="104" width="230" height="52" rx="8"/>
+  <text class="tb" x="490" y="135">Partition B</text>
+  <text class="tm" x="690" y="135" text-anchor="end">c-100 (sorted)</text>
+
+  <rect class="box" x="472" y="194" width="230" height="52" rx="8"/>
+  <text class="t" x="490" y="225">Partition C</text>
+  <text class="tm" x="690" y="225" text-anchor="end">c-042, c-555…</text>
+</svg>
+<figcaption>The partition key decides <em>which</em> partition. The sort key decides the <em>order</em> inside it.</figcaption>
+</figure>
+
+<p>This is why lookups stay fast no matter how big the table gets: DynamoDB never searches the whole table, it jumps straight to the right partition.</p>
+
+<div class="callout warn">
+  <span class="label">Watch out: hot partitions</span>
+  <p>Each partition has a throughput ceiling (about 3,000 read units and 1,000 write units per second). If most of your traffic hits one partition key, say <code>status = "ACTIVE"</code>, that one partition becomes a bottleneck and requests get throttled. Choose partition keys with <strong>many distinct values</strong> that are accessed fairly evenly, like user IDs or order IDs.</p>
+</div>
+
+<!-- 5 -->
+<h2 id="reading"><span class="num">5</span>Reading data</h2>
+<p>There are three main ways to read, from cheapest to most expensive:</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Operation</th><th>What it does</th><th>Cost</th></tr>
+  <tr><td><code>GetItem</code></td><td>Fetches one item by its full primary key.</td><td>Cheapest</td></tr>
+  <tr><td><code>Query</code></td><td>Fetches items from <em>one</em> partition key, optionally narrowed by a sort key condition.</td><td>Pays only for items read</td></tr>
+  <tr><td><code>Scan</code></td><td>Reads <em>every</em> item in the table (or index).</td><td>Expensive and slow on big tables</td></tr>
+</table>
+</div>
+
+<h3>Query in detail</h3>
+<p>A query needs an exact match on the partition key. On the sort key you can use:</p>
+<p><code>=</code> &nbsp;<code>&lt;</code> &nbsp;<code>&lt;=</code> &nbsp;<code>&gt;</code> &nbsp;<code>&gt;=</code> &nbsp;<code>BETWEEN</code> &nbsp;<code>begins_with</code></p>
+
+<pre><code><span class="c">// "Orders for c-100 placed in 2026"</span>
+KeyConditionExpression: customerId = :c AND orderDate BETWEEN :start AND :end
+ScanIndexForward: false   <span class="c">// newest first</span>
+Limit: 20</code></pre>
+
+<ul>
+  <li><strong>Projection expressions</strong> let you return only the attributes you need.</li>
+  <li><strong>Pagination</strong>: a single Query or Scan returns at most 1 MB. If there's more, the response includes <code>LastEvaluatedKey</code>; pass it back as <code>ExclusiveStartKey</code> to get the next page.</li>
+</ul>
+
+<div class="callout warn">
+  <span class="label">Filter expressions don't save money</span>
+  <p>A <code>FilterExpression</code> runs <em>after</em> items are read. You still pay for everything read before filtering. Use filters to trim small results, not as a replacement for good keys.</p>
+</div>
+
+<!-- 6 -->
+<h2 id="writing"><span class="num">6</span>Writing data</h2>
+<div class="table-wrap">
+<table>
+  <tr><th>Operation</th><th>What it does</th></tr>
+  <tr><td><code>PutItem</code></td><td>Creates an item, or <em>fully replaces</em> an existing one with the same key.</td></tr>
+  <tr><td><code>UpdateItem</code></td><td>Changes specific attributes (set, remove, add to a number, append to a list). Creates the item if missing.</td></tr>
+  <tr><td><code>DeleteItem</code></td><td>Removes one item by primary key.</td></tr>
+  <tr><td><code>BatchWriteItem</code></td><td>Up to 25 puts/deletes in one call. Not atomic: some can succeed while others fail.</td></tr>
+  <tr><td><code>TransactWriteItems</code></td><td>Up to 100 actions that succeed or fail <em>together</em> (ACID).</td></tr>
+</table>
+</div>
+
+<h3>Conditional writes</h3>
+<p>Any write can include a <code>ConditionExpression</code>. The write only happens if the condition is true, otherwise it fails with <code>ConditionalCheckFailedException</code>. This is how you avoid race conditions without locks.</p>
+<pre><code><span class="c">// Only create the user if it doesn't already exist</span>
+ConditionExpression: attribute_not_exists(userId)
+
+<span class="c">// Optimistic locking: only update if nobody changed it since we read it</span>
+ConditionExpression: version = :expectedVersion
+UpdateExpression:    SET balance = :newBalance, version = version + :one</code></pre>
+
+<div class="callout tip">
+  <span class="label">Tip</span>
+  <p>Use <code>UpdateExpression</code> with <code>ADD</code> or <code>SET counter = counter + :n</code> for counters. It's atomic on the server, so concurrent increments never overwrite each other.</p>
+</div>
+
+<!-- 7 -->
+<h2 id="indexes"><span class="num">7</span>Secondary indexes</h2>
+<p>A Query can only use the table's primary key. What if you also need "find a user by email"? You add a <strong>secondary index</strong>: a copy of your data organized by a different key, kept up to date automatically.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Global Secondary Index (GSI)</th><th>Local Secondary Index (LSI)</th></tr>
+  <tr><td>Key</td><td>Any partition key + optional sort key</td><td>Same partition key, different sort key</td></tr>
+  <tr><td>When to create</td><td>Any time</td><td>Only when creating the table</td></tr>
+  <tr><td>Consistency</td><td>Eventually consistent only</td><td>Eventual or strong</td></tr>
+  <tr><td>Capacity</td><td>Its own, separate from the table</td><td>Shares the table's</td></tr>
+  <tr><td>How many</td><td>Up to 20 per table (default)</td><td>Up to 5 per table</td></tr>
+</table>
+</div>
+
+<p><strong>Rule of thumb:</strong> reach for a GSI. LSIs are rarely needed and add a 10 GB limit per item collection.</p>
+
+<h3>Projections</h3>
+<p>When you create an index you choose which attributes get copied into it:</p>
+<ul>
+  <li><code>KEYS_ONLY</code>: only the keys. Smallest and cheapest.</li>
+  <li><code>INCLUDE</code>: keys plus attributes you list.</li>
+  <li><code>ALL</code>: every attribute. Most flexible, doubles storage and write costs.</li>
+</ul>
+
+<div class="callout tip">
+  <span class="label">Sparse indexes</span>
+  <p>An item only appears in a GSI if it has the index's key attribute. Put an attribute like <code>isFeatured</code> only on featured products and a GSI on it becomes a tiny, cheap list of just those products.</p>
+</div>
+
+<!-- 8 -->
+<h2 id="consistency"><span class="num">8</span>Consistency</h2>
+<p>Because data lives on three replicas, a read right after a write might hit a replica that hasn't caught up yet. DynamoDB gives you a choice:</p>
+<ul>
+  <li><strong>Eventually consistent</strong> (default): might return slightly stale data, usually catches up within a second. Costs half as much.</li>
+  <li><strong>Strongly consistent</strong>: always returns the latest committed write. Set <code>ConsistentRead = true</code>. Not available on GSIs.</li>
+</ul>
+<p>Most apps are fine with eventual consistency. Use strong reads where staleness would cause a real bug, like reading a balance right before you charge it.</p>
+
+<!-- 9 -->
+<h2 id="capacity"><span class="num">9</span>Capacity &amp; pricing</h2>
+<p>You pay for storage plus the reads and writes you perform, measured in units:</p>
+
+<div class="cards">
+  <div class="card"><b>1 Read unit</b><span>One strongly consistent read of up to 4 KB, or two eventually consistent reads.</span></div>
+  <div class="card"><b>1 Write unit</b><span>One write of up to 1 KB.</span></div>
+  <div class="card"><b>Transactions</b><span>Cost twice as much as normal reads/writes.</span></div>
+</div>
+
+<h3>Quick math</h3>
+<ul>
+  <li>Reading a 6 KB item, strongly consistent: rounds up to 8 KB → <strong>2 read units</strong>.</li>
+  <li>Same item, eventually consistent: <strong>1 read unit</strong>.</li>
+  <li>Writing a 2.5 KB item: rounds up to 3 KB → <strong>3 write units</strong>.</li>
+</ul>
+
+<h3>Two capacity modes</h3>
+<div class="table-wrap">
+<table>
+  <tr><th>On-demand</th><th>Provisioned</th></tr>
+  <tr>
+    <td>Pay per request. No planning. Scales automatically. Best for new apps, unpredictable or spiky traffic.</td>
+    <td>You set reads/writes per second (optionally with auto scaling). Cheaper for steady, predictable traffic.</td>
+  </tr>
+</table>
+</div>
+<div class="callout">
+  <span class="label">Small items are cheap items</span>
+  <p>Because writes are billed per 1 KB, keeping items small (short attribute names, large blobs moved to S3) directly lowers your bill.</p>
+</div>
+
+<!-- 10 -->
+<h2 id="modeling"><span class="num">10</span>Data modeling</h2>
+<p>This is where DynamoDB feels most different. Follow these steps:</p>
+<ol>
+  <li><strong>List your access patterns.</strong> Write down every question your app asks, e.g. "get user profile", "list user's orders newest first", "get order with its line items".</li>
+  <li><strong>Pick keys that answer them</strong> with <code>GetItem</code> or <code>Query</code>, never <code>Scan</code>.</li>
+  <li><strong>Add GSIs</strong> for patterns the main key can't serve.</li>
+  <li><strong>Denormalize.</strong> Duplicating a bit of data is fine if it saves a second request. There are no joins.</li>
+</ol>
+
+<h3>Single-table design</h3>
+<p>A common pattern is to store several entity types in <em>one</em> table using generic key names (<code>PK</code>, <code>SK</code>) and prefixes. Related items share a partition key, so one Query fetches them together, like a pre-computed join.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>PK</th><th>SK</th><th>Other attributes</th></tr>
+  <tr><td>USER#42</td><td>PROFILE</td><td>name: "Ana", email: "ana@example.com"</td></tr>
+  <tr><td>USER#42</td><td>ORDER#2026-03-18#o-9</td><td>total: 17.50, status: "SHIPPED"</td></tr>
+  <tr><td>USER#42</td><td>ORDER#2026-11-02#o-14</td><td>total: 99.90, status: "PENDING"</td></tr>
+  <tr><td>ORDER#o-14</td><td>ITEM#1</td><td>sku: "BOOK-7", qty: 2</td></tr>
+  <tr><td>ORDER#o-14</td><td>ITEM#2</td><td>sku: "PEN-3", qty: 5</td></tr>
+</table>
+</div>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Access pattern</th><th>How</th></tr>
+  <tr><td>Get user profile</td><td><code>GetItem PK=USER#42, SK=PROFILE</code></td></tr>
+  <tr><td>User's orders, newest first</td><td><code>Query PK=USER#42, SK begins_with "ORDER#"</code>, descending</td></tr>
+  <tr><td>Profile + all orders together</td><td><code>Query PK=USER#42</code></td></tr>
+  <tr><td>Line items of an order</td><td><code>Query PK=ORDER#o-14, SK begins_with "ITEM#"</code></td></tr>
+</table>
+</div>
+
+<div class="callout">
+  <span class="label">Do you have to use single-table design?</span>
+  <p>No. It's powerful, but harder to read and evolve. Using one table per entity is perfectly fine when your entities are rarely fetched together. Start simple; reach for single-table design when you see a real need to fetch related items in one round trip.</p>
+</div>
+
+<!-- 11 -->
+<h2 id="features"><span class="num">11</span>Extra features worth knowing</h2>
+<dl>
+  <dt>Time to Live (TTL)</dt>
+  <dd>Store an expiry timestamp (epoch seconds) in an attribute and DynamoDB deletes the item for free after it passes. Deletion isn't instant, it can take up to a few days, so filter expired items out in reads if timing matters. Great for sessions and temporary data.</dd>
+
+  <dt>DynamoDB Streams</dt>
+  <dd>An ordered log of every change (insert, modify, delete) kept for 24 hours. Commonly wired to Lambda to react to changes: send emails, update search indexes, keep aggregates.</dd>
+
+  <dt>Global Tables</dt>
+  <dd>Replicates a table across multiple AWS regions. Every region can accept writes, giving low latency for global users and disaster recovery.</dd>
+
+  <dt>DAX (DynamoDB Accelerator)</dt>
+  <dd>An in-memory cache in front of DynamoDB that cuts read latency to microseconds for read-heavy workloads.</dd>
+
+  <dt>Backups &amp; Point-in-Time Recovery</dt>
+  <dd>On-demand backups, plus PITR that lets you restore the table to any second within the last 35 days.</dd>
+
+  <dt>PartiQL</dt>
+  <dd>A SQL-like syntax (<code>SELECT * FROM Orders WHERE customerId = 'c-100'</code>). Handy, but it follows the same rules: without a key condition it becomes a Scan.</dd>
+</dl>
+
+<!-- 12 -->
+<h2 id="rust"><span class="num">12</span>Using it from Rust</h2>
+<p>The official crates are <code>aws-config</code> and <code>aws-sdk-dynamodb</code>, running on <code>tokio</code>.</p>
+
+<pre><code><span class="c"># Cargo.toml</span>
+[dependencies]
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+aws-sdk-dynamodb = "1"
+tokio = { version = "1", features = ["full"] }</code></pre>
+
+<pre><code>use aws_sdk_dynamodb::{types::AttributeValue, Client};
+
+#[tokio::main]
+async fn main() -&gt; Result&lt;(), aws_sdk_dynamodb::Error&gt; {
+    let config = aws_config::load_from_env().await;
+    let client = Client::new(&amp;config);
+
+    <span class="c">// Write: create the item only if it doesn't exist yet</span>
+    client
+        .put_item()
+        .table_name("App")
+        .item("PK", AttributeValue::S("USER#42".into()))
+        .item("SK", AttributeValue::S("PROFILE".into()))
+        .item("name", AttributeValue::S("Ana".into()))
+        .condition_expression("attribute_not_exists(PK)")
+        .send()
+        .await?;
+
+    <span class="c">// Read: all orders for the user, newest first</span>
+    let resp = client
+        .query()
+        .table_name("App")
+        .key_condition_expression("PK = :pk AND begins_with(SK, :prefix)")
+        .expression_attribute_values(":pk", AttributeValue::S("USER#42".into()))
+        .expression_attribute_values(":prefix", AttributeValue::S("ORDER#".into()))
+        .scan_index_forward(false)
+        .send()
+        .await?;
+
+    for item in resp.items() {
+        println!("{:?}", item.get("SK"));
+    }
+    Ok(())
+}</code></pre>
+
+<div class="callout tip">
+  <span class="label">Practice locally</span>
+  <p>Run <strong>DynamoDB Local</strong> with Docker: <code>docker run -p 8000:8000 amazon/dynamodb-local</code>. Point the SDK at it with <code>aws_config::from_env().endpoint_url("http://localhost:8000")</code>. Use any dummy credentials and region.</p>
+  <p>To skip writing <code>AttributeValue</code> by hand, the <code>serde_dynamo</code> crate converts your <code>serde</code> structs to and from DynamoDB items.</p>
+</div>
+
+<!-- 13 -->
+<h2 id="gotchas"><span class="num">13</span>Limits &amp; gotchas</h2>
+<ul>
+  <li><strong>400 KB max item size.</strong> Store large files in S3 and keep a pointer in DynamoDB.</li>
+  <li><strong>1 MB per Query/Scan page.</strong> Always handle pagination.</li>
+  <li><strong>Scans are a smell</strong> in hot paths. They read the whole table and burn capacity.</li>
+  <li><strong>Hot partitions</strong> throttle you even if the table has plenty of total capacity.</li>
+  <li><strong>Batch operations aren't atomic.</strong> Check <code>UnprocessedItems</code> / <code>UnprocessedKeys</code> and retry them.</li>
+  <li><strong>No joins, no aggregates.</strong> No <code>COUNT</code>, <code>SUM</code>, or <code>GROUP BY</code> on the server. Precompute them (e.g. with Streams + Lambda) if you need them.</li>
+  <li><strong>Primary keys can't be changed.</strong> To "change" a key, write a new item and delete the old one.</li>
+  <li><strong>GSIs are eventually consistent.</strong> A just-written item may not show up in a GSI query for a moment.</li>
+  <li><strong>Reserved words</strong> like <code>name</code>, <code>status</code>, <code>date</code> must be aliased in expressions: <code>#n = :v</code> with <code>ExpressionAttributeNames {"#n": "name"}</code>.</li>
+</ul>
+
+<!-- 14 -->
+<h2 id="glossary"><span class="num">14</span>Cheat sheet</h2>
+<div class="table-wrap">
+<table>
+  <tr><th>Term</th><th>One-line meaning</th></tr>
+  <tr><td>Partition key</td><td>Hashed to choose which partition stores the item.</td></tr>
+  <tr><td>Sort key</td><td>Orders items within a partition; enables range queries.</td></tr>
+  <tr><td>Item collection</td><td>All items sharing one partition key.</td></tr>
+  <tr><td>GSI</td><td>An alternate key for querying, can be added any time.</td></tr>
+  <tr><td>LSI</td><td>Same partition key, alternate sort key; defined at table creation.</td></tr>
+  <tr><td>RCU / WCU</td><td>Read (4 KB) and write (1 KB) capacity units.</td></tr>
+  <tr><td>Condition expression</td><td>Makes a write succeed only if a rule holds.</td></tr>
+  <tr><td>Filter expression</td><td>Trims results after reading. Doesn't reduce cost.</td></tr>
+  <tr><td>TTL</td><td>Automatic, free deletion of expired items.</td></tr>
+  <tr><td>Streams</td><td>24-hour change log for reacting to writes.</td></tr>
+</table>
+</div>
+
+<div class="callout">
+  <span class="label">If you remember only three things</span>
+  <ol>
+    <li>Design from your <strong>access patterns</strong>, not from your entities.</li>
+    <li>Pick a partition key with <strong>many, evenly-used values</strong>.</li>
+    <li>Use <strong>GetItem and Query</strong>. Avoid Scan in anything user-facing.</li>
+  </ol>
+</div>
+
+<footer>
+  Further reading: the official <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html">DynamoDB Developer Guide</a> and the <a href="https://docs.rs/aws-sdk-dynamodb/latest/aws_sdk_dynamodb/">aws-sdk-dynamodb docs</a>.
+</footer>
+
+</main>
+</body>
+</html>
