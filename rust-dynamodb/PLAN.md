@@ -1,0 +1,227 @@
+# shorty: URL Shortener on DynamoDB (One-Day Plan)
+
+## Main Idea
+
+Build `shorty`, a Rust CLI URL shortener backed by a single DynamoDB table running on
+**DynamoDB Local** (Docker). No AWS account and no cost.
+
+The project is small, but it covers the core DynamoDB concepts:
+
+- **Composite keys**: partition key + sort key in one table
+- **Single-table design**: links and daily click stats live in the same table
+- **Conditional writes**: no duplicate short codes, owner-only delete
+- **Atomic counters**: `UpdateItem` with `ADD`
+- **Query**: sort-key ranges (`BETWEEN`, `begins_with`)
+- **Global Secondary Index (GSI)**: "list my links" access pattern with pagination
+- **TTL**: links that expire
+- **Capacity**: `ReturnConsumedCapacity` to check the capacity math against real numbers
+
+### Stack
+
+| Crate | Purpose |
+|---|---|
+| `aws-config`, `aws-sdk-dynamodb` | DynamoDB client |
+| `tokio` | async runtime |
+| `clap` (derive) | CLI parsing |
+| `chrono` | timestamps, day buckets, TTL epoch |
+| `nanoid` | short code generation |
+| `thiserror` / `anyhow` | error handling |
+| `serde`, `serde_dynamo` (optional) | item to struct mapping |
+
+### Access Patterns
+
+1. Create a short link (fail if the code exists)
+2. Resolve a code to a URL and count the click
+3. Get a link's total clicks plus its daily clicks for a date range
+4. List all links owned by a user, newest first, paginated
+5. Delete a link (owner only)
+
+### Table Design (`shorty`)
+
+| Entity | `PK` | `SK` | Attributes |
+|---|---|---|---|
+| Link | `LINK#<code>` | `META` | `url`, `owner`, `created_at`, `clicks`, `expires_at`, `GSI1PK`, `GSI1SK` |
+| Daily clicks | `LINK#<code>` | `DAY#<YYYY-MM-DD>` | `count` |
+
+**GSI1:** `GSI1PK = USER#<owner>`, `GSI1SK = <created_at ISO-8601>`, projection `INCLUDE [url, PK]`
+
+**TTL attribute:** `expires_at` (epoch seconds)
+
+---
+
+## Step-by-Step Checklist
+
+Each step builds on the previous one. Don't move on until every achievement point in the
+current step is checked.
+
+### Step 1: Environment & Project Setup (~45 min)
+
+- [ ] Add `docker-compose.yml` running `amazon/dynamodb-local` on port `8000`
+- [ ] Add dependencies to `Cargo.toml`
+- [ ] Create a `db.rs` module with a `client()` function that builds an `aws_sdk_dynamodb::Client`
+      pointed at `http://localhost:8000` (region `us-east-1`, dummy credentials)
+- [ ] Set up a `clap` skeleton with empty subcommands: `init`, `create`, `resolve`, `stats`, `list`, `delete`
+
+**Achievement points**
+
+- [ ] `docker compose up -d` starts DynamoDB Local and `docker ps` shows it running
+- [ ] `cargo build` succeeds with no warnings
+- [ ] `cargo run -- --help` lists all six subcommands
+- [ ] A temporary `ListTables` call from Rust prints an empty list (proves connectivity)
+
+---
+
+### Step 2: Create the Table (`shorty init`) (~45 min)
+
+- [ ] Implement `init`: `CreateTable` with `PK` (S, HASH) + `SK` (S, RANGE)
+- [ ] Add `GSI1` with `GSI1PK` (HASH) + `GSI1SK` (RANGE), projection `INCLUDE`
+- [ ] Use `PAY_PER_REQUEST` billing mode
+- [ ] Wait until the table is `ACTIVE`, then call `UpdateTimeToLive` on `expires_at`
+- [ ] Make `init` idempotent: handle `ResourceInUseException` gracefully
+- [ ] Add a `--reset` flag that deletes and recreates the table
+
+**Achievement points**
+
+- [ ] `cargo run -- init` prints "table shorty created"
+- [ ] Running `init` a second time prints "table already exists" and does not panic
+- [ ] `aws dynamodb describe-table --table-name shorty --endpoint-url http://localhost:8000`
+      shows both key schemas and `GSI1`
+- [ ] `aws dynamodb describe-time-to-live ...` shows TTL `ENABLED` on `expires_at`
+
+---
+
+### Step 3: Domain Model & Key Helpers (~30 min)
+
+- [ ] Create a `model.rs` with a `Link` struct (`code`, `url`, `owner`, `created_at`, `clicks`, `expires_at: Option<i64>`)
+- [ ] Add key helper functions: `link_pk(code)`, `META_SK`, `day_sk(date)`, `user_gsi_pk(owner)`
+- [ ] Implement `Link -> HashMap<String, AttributeValue>` and the reverse (by hand or with `serde_dynamo`)
+- [ ] Define an `AppError` enum with `thiserror` (`CodeTaken`, `NotFound`, `Expired`, `Forbidden`, `Dynamo(...)`)
+
+**Achievement points**
+
+- [ ] Unit tests for the key helpers pass (`cargo test`), e.g. `day_sk(2026-11-21) == "DAY#2026-11-21"`
+- [ ] A unit test round-trips a `Link` through the item map and back unchanged
+- [ ] There are no raw `"LINK#"` string literals outside `model.rs`
+
+---
+
+### Step 4: Create Links with Conditional Writes (`shorty create`) (~1h)
+
+- [ ] `create <url> --owner <name> [--code <custom>] [--ttl <duration>]`
+- [ ] Generate a 7-char `nanoid` code when `--code` isn't given
+- [ ] `PutItem` with `ConditionExpression: attribute_not_exists(PK)`
+- [ ] Map `ConditionalCheckFailedException` to `AppError::CodeTaken`
+- [ ] On a collision with a generated code, retry up to 3 times with a new code
+- [ ] Set `expires_at = now + ttl` (epoch seconds) when `--ttl` is given (e.g. `7d`, `12h`)
+- [ ] Set `GSI1PK` / `GSI1SK` attributes so the item appears in the index
+
+**Achievement points**
+
+- [ ] `create https://rust-lang.org --owner alice` prints a short code
+- [ ] `create https://x.com --owner bob --code rust` fails with a friendly "code 'rust' is already taken"
+      when that code was already created
+- [ ] `aws dynamodb get-item` on `PK=LINK#<code>, SK=META` shows every attribute, including `GSI1PK`
+- [ ] A link created with `--ttl 1h` has an `expires_at` about 3600s in the future
+
+---
+
+### Step 5: Resolve & Atomic Counters (`shorty resolve`) (~1h)
+
+- [ ] `GetItem` for the `META` item; return `NotFound` if it's missing
+- [ ] Return `Expired` if `expires_at < now`. DynamoDB TTL deletion is lazy, so check it yourself
+- [ ] `UpdateItem` on `META`: `ADD clicks :one`
+- [ ] `UpdateItem` on `DAY#<today>`: `ADD #count :one`. It's an upsert, so the item is created on the first click
+- [ ] Use `ExpressionAttributeNames` for `count` (a reserved word)
+- [ ] Print the target URL
+
+**Achievement points**
+
+- [ ] `resolve <code>` prints the original URL
+- [ ] Running `resolve` 5 times sets `clicks = 5` on `META` and `count = 5` on today's `DAY#` item
+- [ ] `resolve doesnotexist` prints "not found" with a non-zero exit code
+- [ ] An expired link (create with `--ttl 1s`, wait, resolve) prints "expired"
+- [ ] You can explain why `ADD` is safe under concurrent clicks and read-then-write isn't
+
+---
+
+### Step 6: Stats with Sort-Key Range Queries (`shorty stats`) (~1h)
+
+- [ ] `stats <code> [--from YYYY-MM-DD] [--to YYYY-MM-DD]`
+- [ ] One `Query` with `PK = :pk` that returns `META` plus all `DAY#` items (item collection)
+- [ ] With a date range: a second query with `SK BETWEEN :from AND :to` (using `DAY#` prefixes)
+- [ ] Without a range: use `begins_with(SK, :day)` to get every day
+- [ ] Print a small table: date, count, then a total
+
+**Achievement points**
+
+- [ ] Seed a few days of clicks (temporarily allow a `--date` override on `resolve`, or write directly),
+      then check that `stats` shows one row per day
+- [ ] `--from` / `--to` correctly excludes days outside the range
+- [ ] The sum of the daily counts equals `META.clicks`
+- [ ] You can explain why `BETWEEN` works on `DAY#YYYY-MM-DD` strings (lexicographic order)
+
+---
+
+### Step 7: List by Owner via GSI + Pagination (`shorty list`) (~1h)
+
+- [ ] `list --owner <name> [--limit N] [--cursor <token>]`
+- [ ] `Query` on `GSI1` with `GSI1PK = USER#<owner>` and `ScanIndexForward = false` (newest first)
+- [ ] Encode `LastEvaluatedKey` as a cursor string (e.g. base64 JSON) and print it
+- [ ] Decode `--cursor` back into `ExclusiveStartKey`
+
+**Achievement points**
+
+- [ ] Create 7 links for `alice`, then `list --owner alice --limit 3` shows 3 links plus a cursor
+- [ ] Passing that cursor returns the next 3, and the final page returns 1 link and no cursor
+- [ ] Links appear newest first
+- [ ] `list --owner nobody` prints "no links" (not an error)
+- [ ] You can explain why GSI reads are eventually consistent and what that means right after `create`
+
+---
+
+### Step 8: Owner-Only Delete (`shorty delete`) (~30 min)
+
+- [ ] `delete <code> --owner <name>`
+- [ ] `DeleteItem` on `META` with `ConditionExpression: #owner = :owner`
+- [ ] Map a condition failure to `Forbidden` (or `NotFound` if the item doesn't exist; use
+      `ReturnValuesOnConditionCheckFailure = ALL_OLD` to tell the two apart)
+- [ ] Delete the link's `DAY#` items too (query keys, then `BatchWriteItem` in chunks of 25)
+
+**Achievement points**
+
+- [ ] `delete <code> --owner bob` on alice's link prints "forbidden" and the link still resolves
+- [ ] `delete <code> --owner alice` succeeds, and then `resolve <code>` prints "not found"
+- [ ] `Query` on `PK = LINK#<code>` returns zero items (no orphaned `DAY#` rows)
+- [ ] The link no longer appears in `list --owner alice`
+
+---
+
+### Step 9: Capacity Insight & Polish (~45 min)
+
+- [ ] Add a global `--show-capacity` flag that sets `ReturnConsumedCapacity = TOTAL` and prints consumed RCU/WCU
+- [ ] Add a `--consistent` flag on `resolve` to compare eventually consistent and strongly consistent `GetItem` costs
+- [ ] Clean up output and errors (`AppError` maps to readable messages and exit codes)
+- [ ] Write a `README.md` with setup steps, the table design, access patterns and example commands
+
+**Achievement points**
+
+- [ ] `resolve --show-capacity` reports 0.5 RCU (eventual) vs 1.0 RCU (`--consistent`) for a small item
+- [ ] `create --show-capacity` reports WCU, and you can explain the number using "1 WCU per 1 KB"
+      (and note GSI write costs)
+- [ ] `cargo clippy -- -D warnings` passes
+- [ ] A fresh clone plus the README steps gets someone from zero to a working `resolve`
+
+---
+
+## Stretch Goals (if time remains)
+
+- [ ] **HTTP redirect:** add an `axum` server with `GET /:code` returning `302 Location: <url>`
+- [ ] **Transactions:** `TransactWriteItems` that creates the link *and* an `ALIAS#<custom>` reservation item atomically
+- [ ] **Integration tests:** tests that create a uniquely named table per run against DynamoDB Local
+- [ ] **Top links:** a sparse GSI on a `hot` attribute, set only when `clicks > 100`
+
+## Definition of Done
+
+- [ ] All 9 steps checked
+- [ ] Every access pattern listed above works end to end through the CLI
+- [ ] You can draw the single-table design from memory and explain each key choice
