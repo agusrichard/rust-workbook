@@ -56,18 +56,18 @@ current step is checked.
 
 ### Step 1: Environment & Project Setup (~45 min)
 
-- [ ] Add `docker-compose.yml` running `amazon/dynamodb-local` on port `8000`
-- [ ] Add dependencies to `Cargo.toml`
-- [ ] Create a `db.rs` module with a `client()` function that builds an `aws_sdk_dynamodb::Client`
+- [x] Add `docker-compose.yml` running `amazon/dynamodb-local` on port `8000`
+- [x] Add dependencies to `Cargo.toml`
+- [x] Create a `db.rs` module with a `client()` function that builds an `aws_sdk_dynamodb::Client`
       pointed at `http://localhost:8000` (region `us-east-1`, dummy credentials)
-- [ ] Set up a `clap` skeleton with empty subcommands: `init`, `create`, `resolve`, `stats`, `list`, `delete`
+- [x] Set up a `clap` skeleton with empty subcommands: `init`, `create`, `resolve`, `stats`, `list`, `delete`
 
 **Achievement points**
 
-- [ ] `docker compose up -d` starts DynamoDB Local and `docker ps` shows it running
-- [ ] `cargo build` succeeds with no warnings
-- [ ] `cargo run -- --help` lists all six subcommands
-- [ ] A temporary `ListTables` call from Rust prints an empty list (proves connectivity)
+- [x] `docker compose up -d` starts DynamoDB Local and `docker ps` shows it running
+- [x] `cargo build` succeeds with no warnings
+- [x] `cargo run -- --help` lists all six subcommands
+- [x] A temporary `ListTables` call from Rust prints an empty list (proves connectivity)
 
 ---
 
