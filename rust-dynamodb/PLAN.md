@@ -43,7 +43,7 @@ The project is small, but it covers the core DynamoDB concepts:
 | Link | `LINK#<code>` | `META` | `url`, `owner`, `created_at`, `clicks`, `expires_at`, `GSI1PK`, `GSI1SK` |
 | Daily clicks | `LINK#<code>` | `DAY#<YYYY-MM-DD>` | `count` |
 
-**GSI1:** `GSI1PK = USER#<owner>`, `GSI1SK = <created_at ISO-8601>`, projection `INCLUDE [url, PK]`
+**GSI1:** `GSI1PK = USER#<owner>`, `GSI1SK = <created_at ISO-8601>`, projection `INCLUDE [url]` (table keys `PK`/`SK` are always projected automatically)
 
 **TTL attribute:** `expires_at` (epoch seconds)
 
@@ -73,20 +73,20 @@ current step is checked.
 
 ### Step 2: Create the Table (`shorty init`) (~45 min)
 
-- [ ] Implement `init`: `CreateTable` with `PK` (S, HASH) + `SK` (S, RANGE)
-- [ ] Add `GSI1` with `GSI1PK` (HASH) + `GSI1SK` (RANGE), projection `INCLUDE`
-- [ ] Use `PAY_PER_REQUEST` billing mode
-- [ ] Wait until the table is `ACTIVE`, then call `UpdateTimeToLive` on `expires_at`
-- [ ] Make `init` idempotent: handle `ResourceInUseException` gracefully
-- [ ] Add a `--reset` flag that deletes and recreates the table
+- [x] Implement `init`: `CreateTable` with `PK` (S, HASH) + `SK` (S, RANGE)
+- [x] Add `GSI1` with `GSI1PK` (HASH) + `GSI1SK` (RANGE), projection `INCLUDE`
+- [x] Use `PAY_PER_REQUEST` billing mode
+- [x] Wait until the table is `ACTIVE`, then call `UpdateTimeToLive` on `expires_at`
+- [x] Make `init` idempotent: handle `ResourceInUseException` gracefully
+- [x] Add a `--reset` flag that deletes and recreates the table
 
 **Achievement points**
 
-- [ ] `cargo run -- init` prints "table shorty created"
-- [ ] Running `init` a second time prints "table already exists" and does not panic
-- [ ] `aws dynamodb describe-table --table-name shorty --endpoint-url http://localhost:8000`
+- [x] `cargo run -- init` prints "table shorty created"
+- [x] Running `init` a second time prints "table already exists" and does not panic
+- [x] `aws dynamodb describe-table --table-name shorty --endpoint-url http://localhost:8000`
       shows both key schemas and `GSI1`
-- [ ] `aws dynamodb describe-time-to-live ...` shows TTL `ENABLED` on `expires_at`
+- [x] `aws dynamodb describe-time-to-live ...` shows TTL `ENABLED` on `expires_at`
 
 ---
 
