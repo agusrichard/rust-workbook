@@ -92,16 +92,16 @@ current step is checked.
 
 ### Step 3: Domain Model & Key Helpers (~30 min)
 
-- [ ] Create a `model.rs` with a `Link` struct (`code`, `url`, `owner`, `created_at`, `clicks`, `expires_at: Option<i64>`)
-- [ ] Add key helper functions: `link_pk(code)`, `META_SK`, `day_sk(date)`, `user_gsi_pk(owner)`
-- [ ] Implement `Link -> HashMap<String, AttributeValue>` and the reverse (by hand or with `serde_dynamo`)
-- [ ] Define an `AppError` enum with `thiserror` (`CodeTaken`, `NotFound`, `Expired`, `Forbidden`, `Dynamo(...)`)
+- [x] Create a `model.rs` with a `Link` struct (`code`, `url`, `owner`, `created_at`, `clicks`, `expires_at: Option<i64>`)
+- [x] Add key helper functions: `link_pk(code)`, `META_SK`, `day_sk(date)`, `user_gsi_pk(owner)`
+- [x] Implement `Link -> HashMap<String, AttributeValue>` and the reverse (by hand or with `serde_dynamo`)
+- [x] Define an `AppError` enum with `thiserror` (`CodeTaken`, `NotFound`, `Expired`, `Forbidden`, `Dynamo(...)`)
 
 **Achievement points**
 
-- [ ] Unit tests for the key helpers pass (`cargo test`), e.g. `day_sk(2026-11-21) == "DAY#2026-11-21"`
-- [ ] A unit test round-trips a `Link` through the item map and back unchanged
-- [ ] There are no raw `"LINK#"` string literals outside `model.rs`
+- [x] Unit tests for the key helpers pass (`cargo test`), e.g. `day_sk(2026-11-21) == "DAY#2026-11-21"`
+- [x] A unit test round-trips a `Link` through the item map and back unchanged
+- [x] There are no raw `"LINK#"` string literals outside `model.rs`
 
 ---
 

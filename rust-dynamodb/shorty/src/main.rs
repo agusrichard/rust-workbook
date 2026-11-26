@@ -1,4 +1,9 @@
 mod db;
+// Used by the commands implemented from step 4 onward.
+#[allow(dead_code)]
+mod error;
+#[allow(dead_code)]
+mod model;
 mod table;
 
 use anyhow::Result;

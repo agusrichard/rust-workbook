@@ -15,7 +15,13 @@ pub async fn client() -> Client {
 
     let config = aws_config::defaults(BehaviorVersion::latest())
         .region(Region::new("us-east-1"))
-        .credentials_provider(Credentials::new("local", "local", None, None, "shorty-local"))
+        .credentials_provider(Credentials::new(
+            "local",
+            "local",
+            None,
+            None,
+            "shorty-local",
+        ))
         .endpoint_url(endpoint)
         .load()
         .await;

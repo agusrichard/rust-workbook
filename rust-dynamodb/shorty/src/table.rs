@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use crate::model::attr;
 use anyhow::{Context, Result};
 use aws_sdk_dynamodb::Client;
 use aws_sdk_dynamodb::client::Waiters;
@@ -12,7 +13,6 @@ use aws_sdk_dynamodb::types::{
 
 pub const TABLE_NAME: &str = "shorty";
 pub const GSI1_NAME: &str = "GSI1";
-pub const TTL_ATTRIBUTE: &str = "expires_at";
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -40,12 +40,12 @@ async fn create_table(client: &Client) -> Result<bool> {
         .create_table()
         .table_name(TABLE_NAME)
         // Only key attributes are declared up front; everything else is schemaless.
-        .attribute_definitions(string_attr("PK")?)
-        .attribute_definitions(string_attr("SK")?)
-        .attribute_definitions(string_attr("GSI1PK")?)
-        .attribute_definitions(string_attr("GSI1SK")?)
-        .key_schema(key("PK", KeyType::Hash)?)
-        .key_schema(key("SK", KeyType::Range)?)
+        .attribute_definitions(string_attr(attr::PK)?)
+        .attribute_definitions(string_attr(attr::SK)?)
+        .attribute_definitions(string_attr(attr::GSI1PK)?)
+        .attribute_definitions(string_attr(attr::GSI1SK)?)
+        .key_schema(key(attr::PK, KeyType::Hash)?)
+        .key_schema(key(attr::SK, KeyType::Range)?)
         .global_secondary_indexes(gsi1()?)
         .billing_mode(BillingMode::PayPerRequest)
         .send()
@@ -78,12 +78,12 @@ async fn create_table(client: &Client) -> Result<bool> {
 fn gsi1() -> Result<GlobalSecondaryIndex> {
     Ok(GlobalSecondaryIndex::builder()
         .index_name(GSI1_NAME)
-        .key_schema(key("GSI1PK", KeyType::Hash)?)
-        .key_schema(key("GSI1SK", KeyType::Range)?)
+        .key_schema(key(attr::GSI1PK, KeyType::Hash)?)
+        .key_schema(key(attr::GSI1SK, KeyType::Range)?)
         .projection(
             Projection::builder()
                 .projection_type(ProjectionType::Include)
-                .non_key_attributes("url")
+                .non_key_attributes(attr::URL)
                 .build(),
         )
         .build()?)
@@ -103,7 +103,10 @@ async fn ensure_ttl(client: &Client) -> Result<()> {
         .time_to_live_description()
         .and_then(|d| d.time_to_live_status());
 
-    if matches!(status, Some(TimeToLiveStatus::Enabled | TimeToLiveStatus::Enabling)) {
+    if matches!(
+        status,
+        Some(TimeToLiveStatus::Enabled | TimeToLiveStatus::Enabling)
+    ) {
         return Ok(());
     }
 
@@ -113,14 +116,14 @@ async fn ensure_ttl(client: &Client) -> Result<()> {
         .time_to_live_specification(
             TimeToLiveSpecification::builder()
                 .enabled(true)
-                .attribute_name(TTL_ATTRIBUTE)
+                .attribute_name(attr::EXPIRES_AT)
                 .build()?,
         )
         .send()
         .await
         .context("failed to enable TTL")?;
 
-    println!("TTL enabled on {TTL_ATTRIBUTE}");
+    println!("TTL enabled on {}", attr::EXPIRES_AT);
     Ok(())
 }
 
