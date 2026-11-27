@@ -107,21 +107,21 @@ current step is checked.
 
 ### Step 4: Create Links with Conditional Writes (`shorty create`) (~1h)
 
-- [ ] `create <url> --owner <name> [--code <custom>] [--ttl <duration>]`
-- [ ] Generate a 7-char `nanoid` code when `--code` isn't given
-- [ ] `PutItem` with `ConditionExpression: attribute_not_exists(PK)`
-- [ ] Map `ConditionalCheckFailedException` to `AppError::CodeTaken`
-- [ ] On a collision with a generated code, retry up to 3 times with a new code
-- [ ] Set `expires_at = now + ttl` (epoch seconds) when `--ttl` is given (e.g. `7d`, `12h`)
-- [ ] Set `GSI1PK` / `GSI1SK` attributes so the item appears in the index
+- [x] `create <url> --owner <name> [--code <custom>] [--ttl <duration>]`
+- [x] Generate a 7-char `nanoid` code when `--code` isn't given
+- [x] `PutItem` with `ConditionExpression: attribute_not_exists(PK)`
+- [x] Map `ConditionalCheckFailedException` to `AppError::CodeTaken`
+- [x] On a collision with a generated code, retry up to 3 times with a new code
+- [x] Set `expires_at = now + ttl` (epoch seconds) when `--ttl` is given (e.g. `7d`, `12h`)
+- [x] Set `GSI1PK` / `GSI1SK` attributes so the item appears in the index
 
 **Achievement points**
 
-- [ ] `create https://rust-lang.org --owner alice` prints a short code
-- [ ] `create https://x.com --owner bob --code rust` fails with a friendly "code 'rust' is already taken"
+- [x] `create https://rust-lang.org --owner alice` prints a short code
+- [x] `create https://x.com --owner bob --code rust` fails with a friendly "code 'rust' is already taken"
       when that code was already created
-- [ ] `aws dynamodb get-item` on `PK=LINK#<code>, SK=META` shows every attribute, including `GSI1PK`
-- [ ] A link created with `--ttl 1h` has an `expires_at` about 3600s in the future
+- [x] `aws dynamodb get-item` on `PK=LINK#<code>, SK=META` shows every attribute, including `GSI1PK`
+- [x] A link created with `--ttl 1h` has an `expires_at` about 3600s in the future
 
 ---
 
