@@ -1,6 +1,6 @@
 mod args;
 mod db;
-// Some variants/helpers are only used from step 5 onward.
+// Some variants/helpers are only used from step 6 onward.
 #[allow(dead_code)]
 mod error;
 mod links;
@@ -44,7 +44,10 @@ enum Command {
         ttl: Option<TimeDelta>,
     },
     /// Resolve a short code to its URL and count the click
-    Resolve,
+    Resolve {
+        /// The short code to resolve
+        code: String,
+    },
     /// Show total and daily click stats for a link
     Stats,
     /// List links owned by a user
@@ -66,7 +69,10 @@ async fn main() -> Result<()> {
             code,
             ttl,
         } => create(&client, &url, &owner, code.as_deref(), ttl).await?,
-        Command::Resolve => todo_step("resolve", 5),
+        Command::Resolve { code } => {
+            let link = links::resolve_link(&client, &code).await?;
+            println!("{}", link.url);
+        }
         Command::Stats => todo_step("stats", 6),
         Command::List => todo_step("list", 7),
         Command::Delete => todo_step("delete", 8),

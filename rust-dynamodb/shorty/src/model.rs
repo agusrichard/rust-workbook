@@ -29,6 +29,9 @@ pub mod attr {
     pub const CREATED_AT: &str = "created_at";
     pub const CLICKS: &str = "clicks";
     pub const EXPIRES_AT: &str = "expires_at";
+    /// Click counter on `DAY#` items. `count` is a DynamoDB reserved word, so
+    /// expressions must refer to it through a `#placeholder`.
+    pub const COUNT: &str = "count";
 }
 
 const LINK_PREFIX: &str = "LINK#";
@@ -110,6 +113,16 @@ impl Link {
             clicks: 0,
             expires_at,
         }
+    }
+
+    /// True once `now` has reached `expires_at`.
+    ///
+    /// DynamoDB's TTL deletion is a background job that can lag by hours (and
+    /// DynamoDB Local doesn't run it at all), so readers must check expiry
+    /// themselves instead of assuming expired items are gone.
+    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+        self.expires_at
+            .is_some_and(|expires_at| expires_at <= now.timestamp())
     }
 
     /// Converts to a full DynamoDB item, including key and GSI attributes.
@@ -301,5 +314,16 @@ mod tests {
         let mut item = sample_link(None).to_item();
         item.remove(attr::CLICKS);
         assert_eq!(Link::from_item(&item).unwrap().clicks, 0);
+    }
+
+    #[test]
+    fn expiry() {
+        let now = Utc.with_ymd_and_hms(2026, 11, 28, 12, 0, 0).unwrap();
+        let ts = now.timestamp();
+
+        assert!(!sample_link(None).is_expired(now));
+        assert!(!sample_link(Some(ts + 1)).is_expired(now));
+        assert!(sample_link(Some(ts)).is_expired(now));
+        assert!(sample_link(Some(ts - 1)).is_expired(now));
     }
 }

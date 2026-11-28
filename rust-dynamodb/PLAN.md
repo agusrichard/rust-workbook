@@ -127,19 +127,19 @@ current step is checked.
 
 ### Step 5: Resolve & Atomic Counters (`shorty resolve`) (~1h)
 
-- [ ] `GetItem` for the `META` item; return `NotFound` if it's missing
-- [ ] Return `Expired` if `expires_at < now`. DynamoDB TTL deletion is lazy, so check it yourself
-- [ ] `UpdateItem` on `META`: `ADD clicks :one`
-- [ ] `UpdateItem` on `DAY#<today>`: `ADD #count :one`. It's an upsert, so the item is created on the first click
-- [ ] Use `ExpressionAttributeNames` for `count` (a reserved word)
-- [ ] Print the target URL
+- [x] `GetItem` for the `META` item; return `NotFound` if it's missing
+- [x] Return `Expired` if `expires_at < now`. DynamoDB TTL deletion is lazy, so check it yourself
+- [x] `UpdateItem` on `META`: `ADD clicks :one`
+- [x] `UpdateItem` on `DAY#<today>`: `ADD #count :one`. It's an upsert, so the item is created on the first click
+- [x] Use `ExpressionAttributeNames` for `count` (a reserved word)
+- [x] Print the target URL
 
 **Achievement points**
 
-- [ ] `resolve <code>` prints the original URL
-- [ ] Running `resolve` 5 times sets `clicks = 5` on `META` and `count = 5` on today's `DAY#` item
-- [ ] `resolve doesnotexist` prints "not found" with a non-zero exit code
-- [ ] An expired link (create with `--ttl 1s`, wait, resolve) prints "expired"
+- [x] `resolve <code>` prints the original URL
+- [x] Running `resolve` 5 times sets `clicks = 5` on `META` and `count = 5` on today's `DAY#` item
+- [x] `resolve doesnotexist` prints "not found" with a non-zero exit code
+- [x] An expired link (create with `--ttl 1s`, wait, resolve) prints "expired"
 - [ ] You can explain why `ADD` is safe under concurrent clicks and read-then-write isn't
 
 ---

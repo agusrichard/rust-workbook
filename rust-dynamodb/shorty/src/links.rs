@@ -1,10 +1,13 @@
 //! Link operations against the `shorty` table.
 
+use std::collections::HashMap;
+
 use aws_sdk_dynamodb::Client;
-use chrono::{TimeDelta, Utc};
+use aws_sdk_dynamodb::types::AttributeValue;
+use chrono::{NaiveDate, TimeDelta, Utc};
 
 use crate::error::AppError;
-use crate::model::{Link, attr};
+use crate::model::{self, Link, META_SK, attr};
 use crate::table::TABLE_NAME;
 
 const CODE_LEN: usize = 7;
@@ -97,6 +100,100 @@ async fn put_new_link(client: &Client, link: &Link) -> Result<(), AppError> {
         })
 }
 
+/// Looks up a link, rejects it if expired, and counts the click.
+pub async fn resolve_link(client: &Client, code: &str) -> Result<Link, AppError> {
+    let now = Utc::now();
+    let link = get_link(client, code).await?;
+
+    if link.is_expired(now) {
+        return Err(AppError::Expired(code.to_string()));
+    }
+
+    // Day buckets are in UTC so every client agrees on what "today" is.
+    record_click(client, code, now.date_naive()).await?;
+    Ok(link)
+}
+
+/// `GetItem` on the link's `META` item.
+pub async fn get_link(client: &Client, code: &str) -> Result<Link, AppError> {
+    let output = client
+        .get_item()
+        .table_name(TABLE_NAME)
+        .set_key(Some(meta_key(code)))
+        .send()
+        .await
+        .map_err(|err| AppError::Dynamo(err.into()))?;
+
+    let item = output
+        .item()
+        .ok_or_else(|| AppError::NotFound(code.to_string()))?;
+    Link::from_item(item)
+}
+
+/// Bumps the total on `META` and today's `DAY#` counter with atomic `ADD`s.
+///
+/// `ADD` is applied server-side, so concurrent clicks never lose updates.
+/// A read-modify-write (`GetItem`, `+1` in Rust, `PutItem`) would: two clients
+/// read 5, both write 6, and one click disappears.
+///
+/// The updates run in order, `META` first, and `META` is conditional on the
+/// link existing. `UpdateItem` is an upsert, so without that condition a click
+/// racing with `delete` would recreate a zombie `META` item holding only
+/// `clicks`. Running the day update second means a failed `META` update never
+/// leaves an orphaned `DAY#` row behind.
+///
+/// The two writes aren't atomic together: if the second fails, the total is
+/// one ahead of the daily sum. `TransactWriteItems` would fix that at twice the
+/// write cost, which isn't worth it for click stats.
+async fn record_click(client: &Client, code: &str, day: NaiveDate) -> Result<(), AppError> {
+    let one = AttributeValue::N("1".into());
+
+    client
+        .update_item()
+        .table_name(TABLE_NAME)
+        .set_key(Some(meta_key(code)))
+        .update_expression(format!("ADD {} :one", attr::CLICKS))
+        .condition_expression(format!("attribute_exists({})", attr::PK))
+        .expression_attribute_values(":one", one.clone())
+        .send()
+        .await
+        .map_err(|err| {
+            let missing = err
+                .as_service_error()
+                .is_some_and(|e| e.is_conditional_check_failed_exception());
+            if missing {
+                AppError::NotFound(code.to_string())
+            } else {
+                AppError::Dynamo(err.into())
+            }
+        })?;
+
+    // No condition here: the first click of the day creates the item.
+    client
+        .update_item()
+        .table_name(TABLE_NAME)
+        .set_key(Some(item_key(model::link_pk(code), model::day_sk(day))))
+        .update_expression("ADD #count :one")
+        .expression_attribute_names("#count", attr::COUNT)
+        .expression_attribute_values(":one", one)
+        .send()
+        .await
+        .map_err(|err| AppError::Dynamo(err.into()))?;
+
+    Ok(())
+}
+
+fn meta_key(code: &str) -> HashMap<String, AttributeValue> {
+    item_key(model::link_pk(code), META_SK.to_string())
+}
+
+fn item_key(pk: String, sk: String) -> HashMap<String, AttributeValue> {
+    HashMap::from([
+        (attr::PK.to_string(), AttributeValue::S(pk)),
+        (attr::SK.to_string(), AttributeValue::S(sk)),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,5 +257,100 @@ mod tests {
 
         assert!(matches!(result, Err(AppError::CodeTaken(code)) if code == taken));
         assert_eq!(calls, MAX_GENERATED_ATTEMPTS);
+    }
+
+    /// Reads `count` from a link's `DAY#` item, `None` if the item doesn't exist.
+    async fn day_count(client: &Client, code: &str, day: NaiveDate) -> Option<u64> {
+        let output = client
+            .get_item()
+            .table_name(TABLE_NAME)
+            .set_key(Some(item_key(model::link_pk(code), model::day_sk(day))))
+            .send()
+            .await
+            .unwrap();
+        match output.item()?.get(attr::COUNT)? {
+            AttributeValue::N(n) => Some(n.parse().unwrap()),
+            other => panic!("count should be a number, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs DynamoDB Local with the shorty table"]
+    async fn resolve_counts_total_and_daily_clicks() {
+        let client = crate::db::client().await;
+        let code = generate_code();
+        put_new_link(&client, &test_link(&code)).await.unwrap();
+
+        for _ in 0..5 {
+            let link = resolve_link(&client, &code).await.unwrap();
+            assert_eq!(link.url, "https://example.com");
+        }
+
+        let today = Utc::now().date_naive();
+        assert_eq!(get_link(&client, &code).await.unwrap().clicks, 5);
+        assert_eq!(day_count(&client, &code, today).await, Some(5));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs DynamoDB Local with the shorty table"]
+    async fn concurrent_clicks_are_all_counted() {
+        const CLICKS: u64 = 50;
+        let client = crate::db::client().await;
+        let code = generate_code();
+        let today = Utc::now().date_naive();
+        put_new_link(&client, &test_link(&code)).await.unwrap();
+
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..CLICKS {
+            let (client, code) = (client.clone(), code.clone());
+            tasks.spawn(async move { record_click(&client, &code, today).await });
+        }
+        while let Some(result) = tasks.join_next().await {
+            result.unwrap().unwrap();
+        }
+
+        assert_eq!(get_link(&client, &code).await.unwrap().clicks, CLICKS);
+        assert_eq!(day_count(&client, &code, today).await, Some(CLICKS));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs DynamoDB Local with the shorty table"]
+    async fn missing_link_is_not_found_and_leaves_no_items() {
+        let client = crate::db::client().await;
+        let code = generate_code();
+        let today = Utc::now().date_naive();
+
+        let err = resolve_link(&client, &code).await.unwrap_err();
+        assert!(matches!(err, AppError::NotFound(_)), "{err}");
+
+        // Calling record_click directly (as a click racing a delete would)
+        // must not upsert a zombie META item or an orphaned DAY# item.
+        let err = record_click(&client, &code, today).await.unwrap_err();
+        assert!(matches!(err, AppError::NotFound(_)), "{err}");
+        assert!(matches!(
+            get_link(&client, &code).await,
+            Err(AppError::NotFound(_))
+        ));
+        assert_eq!(day_count(&client, &code, today).await, None);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs DynamoDB Local with the shorty table"]
+    async fn expired_link_is_rejected_and_not_counted() {
+        let client = crate::db::client().await;
+        let code = generate_code();
+        let expired_at = Utc::now().timestamp() - 10;
+        let link = Link::new(
+            &code,
+            "https://example.com",
+            "integration-test",
+            Utc::now(),
+            Some(expired_at),
+        );
+        put_new_link(&client, &link).await.unwrap();
+
+        let err = resolve_link(&client, &code).await.unwrap_err();
+        assert!(matches!(err, AppError::Expired(_)), "{err}");
+        assert_eq!(get_link(&client, &code).await.unwrap().clicks, 0);
     }
 }
