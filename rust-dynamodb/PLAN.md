@@ -146,70 +146,72 @@ current step is checked.
 
 ### Step 6: Stats with Sort-Key Range Queries (`shorty stats`) (~1h)
 
-- [ ] `stats <code> [--from YYYY-MM-DD] [--to YYYY-MM-DD]`
-- [ ] One `Query` with `PK = :pk` that returns `META` plus all `DAY#` items (item collection)
-- [ ] With a date range: a second query with `SK BETWEEN :from AND :to` (using `DAY#` prefixes)
-- [ ] Without a range: use `begins_with(SK, :day)` to get every day
-- [ ] Print a small table: date, count, then a total
+- [x] `stats <code> [--from YYYY-MM-DD] [--to YYYY-MM-DD]`
+- [x] One `Query` with `PK = :pk` that returns `META` plus all `DAY#` items (item collection)
+- [x] With a date range: a second query with `SK BETWEEN :from AND :to` (using `DAY#` prefixes)
+- [x] Without a range: use `begins_with(SK, :day)` to get every day
+      (built differently: `stats` uses the single `PK` query above; `begins_with` is used by `delete`)
+- [x] Print a small table: date, count, then a total
 
 **Achievement points**
 
-- [ ] Seed a few days of clicks (temporarily allow a `--date` override on `resolve`, or write directly),
+- [x] Seed a few days of clicks (temporarily allow a `--date` override on `resolve`, or write directly),
       then check that `stats` shows one row per day
-- [ ] `--from` / `--to` correctly excludes days outside the range
-- [ ] The sum of the daily counts equals `META.clicks`
+- [x] `--from` / `--to` correctly excludes days outside the range
+- [x] The sum of the daily counts equals `META.clicks`
 - [ ] You can explain why `BETWEEN` works on `DAY#YYYY-MM-DD` strings (lexicographic order)
 
 ---
 
 ### Step 7: List by Owner via GSI + Pagination (`shorty list`) (~1h)
 
-- [ ] `list --owner <name> [--limit N] [--cursor <token>]`
-- [ ] `Query` on `GSI1` with `GSI1PK = USER#<owner>` and `ScanIndexForward = false` (newest first)
-- [ ] Encode `LastEvaluatedKey` as a cursor string (e.g. base64 JSON) and print it
-- [ ] Decode `--cursor` back into `ExclusiveStartKey`
+- [x] `list --owner <name> [--limit N] [--cursor <token>]`
+- [x] `Query` on `GSI1` with `GSI1PK = USER#<owner>` and `ScanIndexForward = false` (newest first)
+- [x] Encode `LastEvaluatedKey` as a cursor string (e.g. base64 JSON) and print it
+- [x] Decode `--cursor` back into `ExclusiveStartKey`
 
 **Achievement points**
 
-- [ ] Create 7 links for `alice`, then `list --owner alice --limit 3` shows 3 links plus a cursor
-- [ ] Passing that cursor returns the next 3, and the final page returns 1 link and no cursor
-- [ ] Links appear newest first
-- [ ] `list --owner nobody` prints "no links" (not an error)
+- [x] Create 7 links for `alice`, then `list --owner alice --limit 3` shows 3 links plus a cursor
+- [x] Passing that cursor returns the next 3, and the final page returns 1 link and no cursor
+- [x] Links appear newest first
+- [x] `list --owner nobody` prints "no links" (not an error)
 - [ ] You can explain why GSI reads are eventually consistent and what that means right after `create`
 
 ---
 
 ### Step 8: Owner-Only Delete (`shorty delete`) (~30 min)
 
-- [ ] `delete <code> --owner <name>`
-- [ ] `DeleteItem` on `META` with `ConditionExpression: #owner = :owner`
-- [ ] Map a condition failure to `Forbidden` (or `NotFound` if the item doesn't exist; use
+- [x] `delete <code> --owner <name>`
+- [x] `DeleteItem` on `META` with `ConditionExpression: #owner = :owner`
+- [x] Map a condition failure to `Forbidden` (or `NotFound` if the item doesn't exist; use
       `ReturnValuesOnConditionCheckFailure = ALL_OLD` to tell the two apart)
-- [ ] Delete the link's `DAY#` items too (query keys, then `BatchWriteItem` in chunks of 25)
+- [x] Delete the link's `DAY#` items too (query keys, then `BatchWriteItem` in chunks of 25)
 
 **Achievement points**
 
-- [ ] `delete <code> --owner bob` on alice's link prints "forbidden" and the link still resolves
-- [ ] `delete <code> --owner alice` succeeds, and then `resolve <code>` prints "not found"
-- [ ] `Query` on `PK = LINK#<code>` returns zero items (no orphaned `DAY#` rows)
-- [ ] The link no longer appears in `list --owner alice`
+- [x] `delete <code> --owner bob` on alice's link prints "forbidden" and the link still resolves
+- [x] `delete <code> --owner alice` succeeds, and then `resolve <code>` prints "not found"
+- [x] `Query` on `PK = LINK#<code>` returns zero items (no orphaned `DAY#` rows)
+- [x] The link no longer appears in `list --owner alice`
 
 ---
 
 ### Step 9: Capacity Insight & Polish (~45 min)
 
-- [ ] Add a global `--show-capacity` flag that sets `ReturnConsumedCapacity = TOTAL` and prints consumed RCU/WCU
-- [ ] Add a `--consistent` flag on `resolve` to compare eventually consistent and strongly consistent `GetItem` costs
-- [ ] Clean up output and errors (`AppError` maps to readable messages and exit codes)
-- [ ] Write a `README.md` with setup steps, the table design, access patterns and example commands
+- [x] Add a global `--show-capacity` flag that sets `ReturnConsumedCapacity = TOTAL` and prints consumed RCU/WCU
+      (built with `INDEXES`: the total plus the GSI1 share)
+- [x] Add a `--consistent` flag on `resolve` to compare eventually consistent and strongly consistent `GetItem` costs
+- [x] Clean up output and errors (`AppError` maps to readable messages and exit codes)
+- [x] Write a `README.md` with setup steps, the table design, access patterns and example commands
 
 **Achievement points**
 
-- [ ] `resolve --show-capacity` reports 0.5 RCU (eventual) vs 1.0 RCU (`--consistent`) for a small item
+- [x] `resolve --show-capacity` reports 0.5 RCU (eventual) vs 1.0 RCU (`--consistent`) for a small item
 - [ ] `create --show-capacity` reports WCU, and you can explain the number using "1 WCU per 1 KB"
       (and note GSI write costs)
-- [ ] `cargo clippy -- -D warnings` passes
-- [ ] A fresh clone plus the README steps gets someone from zero to a working `resolve`
+- [x] `cargo clippy -- -D warnings` passes
+- [x] A fresh clone plus the README steps gets someone from zero to a working `resolve`
 
 ---
 
@@ -223,5 +225,5 @@ current step is checked.
 ## Definition of Done
 
 - [ ] All 9 steps checked
-- [ ] Every access pattern listed above works end to end through the CLI
+- [x] Every access pattern listed above works end to end through the CLI
 - [ ] You can draw the single-table design from memory and explain each key choice

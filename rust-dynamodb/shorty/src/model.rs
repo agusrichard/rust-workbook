@@ -60,6 +60,11 @@ pub fn day_sk(date: NaiveDate) -> String {
     format!("{DAY_PREFIX}{}", date.format("%Y-%m-%d"))
 }
 
+/// Inverse of [`day_sk`].
+pub fn date_from_day_sk(sk: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(sk.strip_prefix(DAY_PREFIX)?, "%Y-%m-%d").ok()
+}
+
 /// Prefix shared by all daily-click sort keys, for `begins_with(SK, :prefix)`.
 pub fn day_sk_prefix() -> &'static str {
     DAY_PREFIX
@@ -117,9 +122,10 @@ impl Link {
 
     /// True once `now` has reached `expires_at`.
     ///
-    /// DynamoDB's TTL deletion is a background job that can lag by hours (and
-    /// DynamoDB Local doesn't run it at all), so readers must check expiry
-    /// themselves instead of assuming expired items are gone.
+    /// DynamoDB's TTL deletion is a background job: on AWS it can lag by days,
+    /// so readers must check expiry themselves instead of assuming expired
+    /// items are gone. (DynamoDB Local also runs it, usually within seconds,
+    /// after which an expired link reads as "not found".)
     pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
         self.expires_at
             .is_some_and(|expires_at| expires_at <= now.timestamp())
@@ -173,6 +179,51 @@ impl Link {
             // Missing counter = no clicks yet.
             clicks: get_n_opt(item, attr::CLICKS)?.unwrap_or(0),
             expires_at: get_n_opt(item, attr::EXPIRES_AT)?,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Other item shapes
+// ---------------------------------------------------------------------------
+
+/// One `DAY#` item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayClicks {
+    pub date: NaiveDate,
+    pub count: u64,
+}
+
+impl DayClicks {
+    pub fn from_item(item: &HashMap<String, AttributeValue>) -> Result<Self, AppError> {
+        let sk = get_s(item, attr::SK)?;
+        let date = date_from_day_sk(sk)
+            .ok_or_else(|| AppError::MalformedItem(format!("SK '{sk}' is not a day key")))?;
+        Ok(Self {
+            date,
+            count: get_n_opt(item, attr::COUNT)?.unwrap_or(0),
+        })
+    }
+}
+
+/// A link as seen through GSI1, which only holds the keys and `url`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkSummary {
+    pub code: String,
+    pub url: String,
+    /// `GSI1SK`, i.e. the formatted `created_at`.
+    pub created_at: String,
+}
+
+impl LinkSummary {
+    pub fn from_item(item: &HashMap<String, AttributeValue>) -> Result<Self, AppError> {
+        let pk = get_s(item, attr::PK)?;
+        let code = code_from_pk(pk)
+            .ok_or_else(|| AppError::MalformedItem(format!("PK '{pk}' is not a link key")))?;
+        Ok(Self {
+            code: code.to_string(),
+            url: get_s(item, attr::URL)?.to_string(),
+            created_at: get_s(item, attr::GSI1SK)?.to_string(),
         })
     }
 }
@@ -314,6 +365,29 @@ mod tests {
         let mut item = sample_link(None).to_item();
         item.remove(attr::CLICKS);
         assert_eq!(Link::from_item(&item).unwrap().clicks, 0);
+    }
+
+    #[test]
+    fn day_and_summary_items_parse() {
+        let day = date(2026, 11, 5);
+        assert_eq!(date_from_day_sk(&day_sk(day)), Some(day));
+        assert_eq!(date_from_day_sk(META_SK), None);
+
+        let item = HashMap::from([
+            (attr::SK.to_string(), s(day_sk(day))),
+            (attr::COUNT.to_string(), n(3)),
+        ]);
+        assert_eq!(
+            DayClicks::from_item(&item).unwrap(),
+            DayClicks {
+                date: day,
+                count: 3
+            }
+        );
+
+        let summary = LinkSummary::from_item(&sample_link(None).to_item()).unwrap();
+        assert_eq!(summary.code, "abc1234");
+        assert_eq!(summary.created_at, "2026-11-26T08:30:00.123Z");
     }
 
     #[test]

@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
-use aws_sdk_dynamodb::Client;
 use aws_sdk_dynamodb::types::AttributeValue;
 use chrono::{NaiveDate, TimeDelta, Utc};
 
+use crate::capacity::Unit;
+use crate::db::Db;
 use crate::error::AppError;
 use crate::model::{self, Link, META_SK, attr};
 use crate::table::TABLE_NAME;
@@ -31,7 +32,7 @@ pub fn generate_code() -> String {
 /// Creates a link. With a custom code, a collision is reported straight away;
 /// with a generated code, a collision triggers a retry with a fresh code.
 pub async fn create_link(
-    client: &Client,
+    db: &Db,
     url: &str,
     owner: &str,
     custom_code: Option<&str>,
@@ -45,17 +46,17 @@ pub async fn create_link(
     match custom_code {
         Some(code) => {
             let link = build(code);
-            put_new_link(client, &link).await?;
+            put_new_link(db, &link).await?;
             Ok(link)
         }
-        None => insert_with_generated_code(client, generate_code, build).await,
+        None => insert_with_generated_code(db, generate_code, build).await,
     }
 }
 
 /// Tries codes from `next_code` until one is free, up to `MAX_GENERATED_ATTEMPTS`.
 /// The generator is a parameter so tests can force collisions.
 async fn insert_with_generated_code(
-    client: &Client,
+    db: &Db,
     mut next_code: impl FnMut() -> String,
     build: impl Fn(&str) -> Link,
 ) -> Result<Link, AppError> {
@@ -63,7 +64,7 @@ async fn insert_with_generated_code(
 
     for _ in 0..MAX_GENERATED_ATTEMPTS {
         let link = build(&next_code());
-        match put_new_link(client, &link).await {
+        match put_new_link(db, &link).await {
             Ok(()) => return Ok(link),
             Err(err @ AppError::CodeTaken(_)) => last_err = Some(err),
             Err(err) => return Err(err),
@@ -79,15 +80,19 @@ async fn insert_with_generated_code(
 /// (`PK = LINK#<code>`, `SK = META`), so `attribute_not_exists(PK)` reads as
 /// "this exact item doesn't exist". Without it, `PutItem` would silently
 /// overwrite someone else's link.
-async fn put_new_link(client: &Client, link: &Link) -> Result<(), AppError> {
-    client
+async fn put_new_link(db: &Db, link: &Link) -> Result<(), AppError> {
+    db.client
         .put_item()
         .table_name(TABLE_NAME)
         .set_item(Some(link.to_item()))
         .condition_expression(format!("attribute_not_exists({})", attr::PK))
+        .return_consumed_capacity(db.meter.level())
         .send()
         .await
-        .map(|_| ())
+        .map(|out| {
+            db.meter
+                .record("PutItem META", Unit::Write, out.consumed_capacity())
+        })
         .map_err(|err| {
             let taken = err
                 .as_service_error()
@@ -95,34 +100,40 @@ async fn put_new_link(client: &Client, link: &Link) -> Result<(), AppError> {
             if taken {
                 AppError::CodeTaken(link.code.clone())
             } else {
-                AppError::Dynamo(err.into())
+                AppError::dynamo(err)
             }
         })
 }
 
 /// Looks up a link, rejects it if expired, and counts the click.
-pub async fn resolve_link(client: &Client, code: &str) -> Result<Link, AppError> {
+pub async fn resolve_link(db: &Db, code: &str, consistent: bool) -> Result<Link, AppError> {
     let now = Utc::now();
-    let link = get_link(client, code).await?;
+    let link = get_link(db, code, consistent).await?;
 
     if link.is_expired(now) {
         return Err(AppError::Expired(code.to_string()));
     }
 
     // Day buckets are in UTC so every client agrees on what "today" is.
-    record_click(client, code, now.date_naive()).await?;
+    record_click(db, code, now.date_naive(), link.expires_at).await?;
     Ok(link)
 }
 
-/// `GetItem` on the link's `META` item.
-pub async fn get_link(client: &Client, code: &str) -> Result<Link, AppError> {
-    let output = client
+/// `GetItem` on the link's `META` item. A strongly `consistent` read costs
+/// twice as much as the default eventually consistent one.
+pub async fn get_link(db: &Db, code: &str, consistent: bool) -> Result<Link, AppError> {
+    let output = db
+        .client
         .get_item()
         .table_name(TABLE_NAME)
         .set_key(Some(meta_key(code)))
+        .consistent_read(consistent)
+        .return_consumed_capacity(db.meter.level())
         .send()
         .await
-        .map_err(|err| AppError::Dynamo(err.into()))?;
+        .map_err(AppError::dynamo)?;
+    db.meter
+        .record("GetItem META", Unit::Read, output.consumed_capacity());
 
     let item = output
         .item()
@@ -145,16 +156,26 @@ pub async fn get_link(client: &Client, code: &str) -> Result<Link, AppError> {
 /// The two writes aren't atomic together: if the second fails, the total is
 /// one ahead of the daily sum. `TransactWriteItems` would fix that at twice the
 /// write cost, which isn't worth it for click stats.
-async fn record_click(client: &Client, code: &str, day: NaiveDate) -> Result<(), AppError> {
+///
+/// `DAY#` items copy the link's `expires_at`, so TTL removes them along with
+/// `META` instead of leaving stale stats for a later link with the same code.
+pub(crate) async fn record_click(
+    db: &Db,
+    code: &str,
+    day: NaiveDate,
+    expires_at: Option<i64>,
+) -> Result<(), AppError> {
     let one = AttributeValue::N("1".into());
 
-    client
+    let total = db
+        .client
         .update_item()
         .table_name(TABLE_NAME)
         .set_key(Some(meta_key(code)))
         .update_expression(format!("ADD {} :one", attr::CLICKS))
         .condition_expression(format!("attribute_exists({})", attr::PK))
         .expression_attribute_values(":one", one.clone())
+        .return_consumed_capacity(db.meter.level())
         .send()
         .await
         .map_err(|err| {
@@ -164,30 +185,42 @@ async fn record_click(client: &Client, code: &str, day: NaiveDate) -> Result<(),
             if missing {
                 AppError::NotFound(code.to_string())
             } else {
-                AppError::Dynamo(err.into())
+                AppError::dynamo(err)
             }
         })?;
+    db.meter
+        .record("UpdateItem META", Unit::Write, total.consumed_capacity());
 
     // No condition here: the first click of the day creates the item.
-    client
+    let mut request = db
+        .client
         .update_item()
         .table_name(TABLE_NAME)
         .set_key(Some(item_key(model::link_pk(code), model::day_sk(day))))
-        .update_expression("ADD #count :one")
         .expression_attribute_names("#count", attr::COUNT)
         .expression_attribute_values(":one", one)
-        .send()
-        .await
-        .map_err(|err| AppError::Dynamo(err.into()))?;
+        .return_consumed_capacity(db.meter.level());
+
+    request = match expires_at {
+        Some(expires_at) => request
+            .update_expression("SET #ttl = :ttl ADD #count :one")
+            .expression_attribute_names("#ttl", attr::EXPIRES_AT)
+            .expression_attribute_values(":ttl", AttributeValue::N(expires_at.to_string())),
+        None => request.update_expression("ADD #count :one"),
+    };
+
+    let daily = request.send().await.map_err(AppError::dynamo)?;
+    db.meter
+        .record("UpdateItem DAY", Unit::Write, daily.consumed_capacity());
 
     Ok(())
 }
 
-fn meta_key(code: &str) -> HashMap<String, AttributeValue> {
+pub(crate) fn meta_key(code: &str) -> HashMap<String, AttributeValue> {
     item_key(model::link_pk(code), META_SK.to_string())
 }
 
-fn item_key(pk: String, sk: String) -> HashMap<String, AttributeValue> {
+pub(crate) fn item_key(pk: String, sk: String) -> HashMap<String, AttributeValue> {
     HashMap::from([
         (attr::PK.to_string(), AttributeValue::S(pk)),
         (attr::SK.to_string(), AttributeValue::S(sk)),
@@ -223,14 +256,14 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs DynamoDB Local with the shorty table"]
     async fn retries_when_generated_code_collides() {
-        let client = crate::db::client().await;
+        let db = Db::connect(false).await;
         let taken = generate_code();
         let fresh = generate_code();
-        put_new_link(&client, &test_link(&taken)).await.unwrap();
+        put_new_link(&db, &test_link(&taken)).await.unwrap();
 
         // First generated code collides, second one is free.
         let mut codes = vec![fresh.clone(), taken.clone()];
-        let link = insert_with_generated_code(&client, || codes.pop().unwrap(), test_link)
+        let link = insert_with_generated_code(&db, || codes.pop().unwrap(), test_link)
             .await
             .unwrap();
 
@@ -240,13 +273,13 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs DynamoDB Local with the shorty table"]
     async fn gives_up_after_max_attempts() {
-        let client = crate::db::client().await;
+        let db = Db::connect(false).await;
         let taken = generate_code();
-        put_new_link(&client, &test_link(&taken)).await.unwrap();
+        put_new_link(&db, &test_link(&taken)).await.unwrap();
 
         let mut calls = 0;
         let result = insert_with_generated_code(
-            &client,
+            &db,
             || {
                 calls += 1;
                 taken.clone()
@@ -260,8 +293,9 @@ mod tests {
     }
 
     /// Reads `count` from a link's `DAY#` item, `None` if the item doesn't exist.
-    async fn day_count(client: &Client, code: &str, day: NaiveDate) -> Option<u64> {
-        let output = client
+    async fn day_count(db: &Db, code: &str, day: NaiveDate) -> Option<u64> {
+        let output = db
+            .client
             .get_item()
             .table_name(TABLE_NAME)
             .set_key(Some(item_key(model::link_pk(code), model::day_sk(day))))
@@ -277,67 +311,67 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs DynamoDB Local with the shorty table"]
     async fn resolve_counts_total_and_daily_clicks() {
-        let client = crate::db::client().await;
+        let db = Db::connect(false).await;
         let code = generate_code();
-        put_new_link(&client, &test_link(&code)).await.unwrap();
+        put_new_link(&db, &test_link(&code)).await.unwrap();
 
         for _ in 0..5 {
-            let link = resolve_link(&client, &code).await.unwrap();
+            let link = resolve_link(&db, &code, false).await.unwrap();
             assert_eq!(link.url, "https://example.com");
         }
 
         let today = Utc::now().date_naive();
-        assert_eq!(get_link(&client, &code).await.unwrap().clicks, 5);
-        assert_eq!(day_count(&client, &code, today).await, Some(5));
+        assert_eq!(get_link(&db, &code, true).await.unwrap().clicks, 5);
+        assert_eq!(day_count(&db, &code, today).await, Some(5));
     }
 
     #[tokio::test]
     #[ignore = "needs DynamoDB Local with the shorty table"]
     async fn concurrent_clicks_are_all_counted() {
         const CLICKS: u64 = 50;
-        let client = crate::db::client().await;
+        let db = Db::connect(false).await;
         let code = generate_code();
         let today = Utc::now().date_naive();
-        put_new_link(&client, &test_link(&code)).await.unwrap();
+        put_new_link(&db, &test_link(&code)).await.unwrap();
 
         let mut tasks = tokio::task::JoinSet::new();
         for _ in 0..CLICKS {
-            let (client, code) = (client.clone(), code.clone());
-            tasks.spawn(async move { record_click(&client, &code, today).await });
+            let (db, code) = (db.clone(), code.clone());
+            tasks.spawn(async move { record_click(&db, &code, today, None).await });
         }
         while let Some(result) = tasks.join_next().await {
             result.unwrap().unwrap();
         }
 
-        assert_eq!(get_link(&client, &code).await.unwrap().clicks, CLICKS);
-        assert_eq!(day_count(&client, &code, today).await, Some(CLICKS));
+        assert_eq!(get_link(&db, &code, true).await.unwrap().clicks, CLICKS);
+        assert_eq!(day_count(&db, &code, today).await, Some(CLICKS));
     }
 
     #[tokio::test]
     #[ignore = "needs DynamoDB Local with the shorty table"]
     async fn missing_link_is_not_found_and_leaves_no_items() {
-        let client = crate::db::client().await;
+        let db = Db::connect(false).await;
         let code = generate_code();
         let today = Utc::now().date_naive();
 
-        let err = resolve_link(&client, &code).await.unwrap_err();
+        let err = resolve_link(&db, &code, false).await.unwrap_err();
         assert!(matches!(err, AppError::NotFound(_)), "{err}");
 
         // Calling record_click directly (as a click racing a delete would)
         // must not upsert a zombie META item or an orphaned DAY# item.
-        let err = record_click(&client, &code, today).await.unwrap_err();
+        let err = record_click(&db, &code, today, None).await.unwrap_err();
         assert!(matches!(err, AppError::NotFound(_)), "{err}");
         assert!(matches!(
-            get_link(&client, &code).await,
+            get_link(&db, &code, true).await,
             Err(AppError::NotFound(_))
         ));
-        assert_eq!(day_count(&client, &code, today).await, None);
+        assert_eq!(day_count(&db, &code, today).await, None);
     }
 
     #[tokio::test]
     #[ignore = "needs DynamoDB Local with the shorty table"]
     async fn expired_link_is_rejected_and_not_counted() {
-        let client = crate::db::client().await;
+        let db = Db::connect(false).await;
         let code = generate_code();
         let expired_at = Utc::now().timestamp() - 10;
         let link = Link::new(
@@ -347,10 +381,10 @@ mod tests {
             Utc::now(),
             Some(expired_at),
         );
-        put_new_link(&client, &link).await.unwrap();
+        put_new_link(&db, &link).await.unwrap();
 
-        let err = resolve_link(&client, &code).await.unwrap_err();
+        let err = resolve_link(&db, &code, false).await.unwrap_err();
         assert!(matches!(err, AppError::Expired(_)), "{err}");
-        assert_eq!(get_link(&client, &code).await.unwrap().clicks, 0);
+        assert_eq!(get_link(&db, &code, true).await.unwrap().clicks, 0);
     }
 }

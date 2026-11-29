@@ -2,7 +2,25 @@ use aws_config::BehaviorVersion;
 use aws_sdk_dynamodb::Client;
 use aws_sdk_dynamodb::config::{Credentials, Region};
 
+use crate::capacity::Meter;
+
 const DEFAULT_ENDPOINT: &str = "http://localhost:8000";
+
+/// What item operations need: the client plus the capacity meter.
+#[derive(Clone)]
+pub struct Db {
+    pub client: Client,
+    pub meter: Meter,
+}
+
+impl Db {
+    pub async fn connect(show_capacity: bool) -> Self {
+        Self {
+            client: client().await,
+            meter: Meter::new(show_capacity),
+        }
+    }
+}
 
 /// Builds a DynamoDB client pointed at DynamoDB Local.
 ///
