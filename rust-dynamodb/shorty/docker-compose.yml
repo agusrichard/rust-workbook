@@ -1,0 +1,10 @@
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: shorty-dynamodb
+    # -sharedDb: one database for all credentials/regions, so the app and the
+    #            aws CLI see the same tables.
+    # -inMemory: data is wiped on container restart (fine for learning).
+    command: "-jar DynamoDBLocal.jar -sharedDb -inMemory"
+    ports:
+      - "8000:8000"
