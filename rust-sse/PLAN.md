@@ -140,28 +140,28 @@ History response shape:
 
 **Build**
 
-- [ ] `POST /messages` accepts `{"name":"...","text":"..."}` and responds `201` with the stored message (Spec shape)
-- [ ] Leading and trailing spaces are removed from `name` and `text` before checking and storing
-- [ ] Invalid input responds `400` with `{"error":"<reason>"}` and saves nothing:
+- [x] `POST /messages` accepts `{"name":"...","text":"..."}` and responds `201` with the stored message (Spec shape)
+- [x] Leading and trailing spaces are removed from `name` and `text` before checking and storing
+- [x] Invalid input responds `400` with `{"error":"<reason>"}` and saves nothing:
   - name empty or longer than 20 characters
   - text empty or longer than 500 characters
   - body isn't valid JSON, or a field is missing
-- [ ] Lengths count **characters**, not bytes (`"héllo"` is 5)
-- [ ] Each accepted message is appended to the storage file as one line (Spec format) **before** the `201` is sent (Rule 1)
-- [ ] If writing the file fails, the response is `500` with `{"error":"could not save message"}`, and the id isn't used up
-- [ ] Rule 2 holds when many messages are sent at the same time
+- [x] Lengths count **characters**, not bytes (`"héllo"` is 5)
+- [x] Each accepted message is appended to the storage file as one line (Spec format) **before** the `201` is sent (Rule 1)
+- [x] If writing the file fails, the response is `500` with `{"error":"could not save message"}`, and the id isn't used up
+- [x] Rule 2 holds when many messages are sent at the same time
 
 **Done when**
 
-- [ ] `curl -i -X POST localhost:3000/messages -H 'content-type: application/json' -d '{"name":"ana","text":"hello"}'`
+- [x] `curl -i -X POST localhost:3000/messages -H 'content-type: application/json' -d '{"name":"ana","text":"hello"}'`
       returns `201` and `{"id":1,"name":"ana","text":"hello","sent_at":...}`
-- [ ] `cat data/messages.jsonl` shows that message as one line
-- [ ] Sending it again returns `"id":2`, and the file now has 2 lines
-- [ ] `-d '{"name":"  ana  ","text":"  hi  "}'` stores `"name":"ana"` and `"text":"hi"`
-- [ ] `-d '{"name":"ana","text":"   "}'` returns `400` with an `error` field, and the file is unchanged
-- [ ] A 501-character text returns `400`, and a 500-character text returns `201`
-- [ ] `-d 'hello'` returns `400`, and the server keeps running
-- [ ] Sending 100 messages **in parallel** gives 100 lines with ids that have no duplicates and no gaps:
+- [x] `cat data/messages.jsonl` shows that message as one line
+- [x] Sending it again returns `"id":2`, and the file now has 2 lines
+- [x] `-d '{"name":"  ana  ","text":"  hi  "}'` stores `"name":"ana"` and `"text":"hi"`
+- [x] `-d '{"name":"ana","text":"   "}'` returns `400` with an `error` field, and the file is unchanged
+- [x] A 501-character text returns `400`, and a 500-character text returns `201`
+- [x] `-d 'hello'` returns `400`, and the server keeps running
+- [x] Sending 100 messages **in parallel** gives 100 lines with ids that have no duplicates and no gaps:
   ```bash
   seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -X POST localhost:3000/messages \
     -H 'content-type: application/json' -d '{"name":"bot","text":"msg {}"}'
