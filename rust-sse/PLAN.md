@@ -176,28 +176,28 @@ History response shape:
 
 **Build**
 
-- [ ] **On startup**, the server reads the storage file. The next message id is the highest id in the file + 1
+- [x] **On startup**, the server reads the storage file. The next message id is the highest id in the file + 1
       (or `1` if the file is empty or missing).
-- [ ] A line that can't be read as a Message (broken JSON, blank line) is skipped with a warning printed
+- [x] A line that can't be read as a Message (broken JSON, blank line) is skipped with a warning printed
       to the terminal. It never stops the server from starting.
-- [ ] `GET /messages` returns the last 50 messages, oldest first, with `has_more` as in the Spec
-- [ ] `GET /messages?after=N` returns the first 200 messages with `id > N`, oldest first, with `has_more` as in the Spec
-- [ ] `after` greater than the newest id returns `"messages":[]` and `"has_more":false`
-- [ ] A non-numeric `after` (e.g. `?after=abc`) returns `400`
+- [x] `GET /messages` returns the last 50 messages, oldest first, with `has_more` as in the Spec
+- [x] `GET /messages?after=N` returns the first 200 messages with `id > N`, oldest first, with `has_more` as in the Spec
+- [x] `after` greater than the newest id returns `"messages":[]` and `"has_more":false`
+- [x] A non-numeric `after` (e.g. `?after=abc`) returns `400`
 
 **Done when**
 
-- [ ] With no file, `curl localhost:3000/messages` prints `{"messages":[],"has_more":false}`
-- [ ] After 250 messages:
+- [x] With no file, `curl localhost:3000/messages` prints `{"messages":[],"has_more":false}`
+- [x] After 250 messages:
   - `GET /messages` returns ids **201 to 250** and `"has_more":true`
   - `GET /messages?after=0` returns ids **1 to 200** and `"has_more":true`
   - `GET /messages?after=200` returns ids **201 to 250** and `"has_more":false`
   - `GET /messages?after=999` returns `"messages":[]` and `"has_more":false`
-- [ ] **Restart test:** stop the server, start it again, and `GET /messages` returns the same messages.
+- [x] **Restart test:** stop the server, start it again, and `GET /messages` returns the same messages.
       The next `POST` gets id **251**, not 1.
-- [ ] **Broken line test:** stop the server, run `echo 'not json' >> data/messages.jsonl`, and start it again.
+- [x] **Broken line test:** stop the server, run `echo 'not json' >> data/messages.jsonl`, and start it again.
       It starts, prints a warning, and all 250 messages are still returned.
-- [ ] `CHAT_DATA_FILE=/tmp/test-chat.jsonl cargo run` uses that file instead (a handy way to start with an empty chat)
+- [x] `CHAT_DATA_FILE=/tmp/test-chat.jsonl cargo run` uses that file instead (a handy way to start with an empty chat)
 
 ---
 
