@@ -121,16 +121,16 @@ History response shape:
 
 **Build**
 
-- [ ] A Cargo project named `chatroom` in `rust-sse/chatroom/`
-- [ ] The server listens on `127.0.0.1:3000` and prints `listening on http://127.0.0.1:3000` at startup
-- [ ] `GET /` returns `static/index.html`, which for now only contains a `<h1>Chatroom</h1>` heading
-- [ ] `data/` is in `chatroom/.gitignore`, so chat messages are never committed
+- [x] A Cargo project named `chatroom` in `rust-sse/chatroom/`
+- [x] The server listens on `127.0.0.1:3000` and prints `listening on http://127.0.0.1:3000` at startup
+- [x] `GET /` returns `static/index.html`, which for now only contains a `<h1>Chatroom</h1>` heading
+- [x] `data/` is in `chatroom/.gitignore`, so chat messages are never committed
 
 **Done when**
 
-- [ ] `cargo run` prints the listening line
-- [ ] `curl localhost:3000` returns HTML that contains `Chatroom`
-- [ ] `cargo build` shows no warnings
+- [x] `cargo run` prints the listening line
+- [x] `curl localhost:3000` returns HTML that contains `Chatroom`
+- [x] `cargo build` shows no warnings
 
 ---
 
