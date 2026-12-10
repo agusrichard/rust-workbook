@@ -76,6 +76,8 @@ struct Store {
 struct AppState {
     store: Arc<Mutex<Store>>,
     tx: broadcast::Sender<Message>,
+    /// Test switch (CHAT_TEST_DROP): close each /stream connection after this many messages.
+    test_drop: Option<usize>,
 }
 
 enum AppError {
@@ -372,6 +374,10 @@ async fn stream_messages(
         Some(Ok(event))
     });
 
+    // Normally the live stream never ends. With the test switch on, it ends after
+    // `n` messages: the response finishes and the browser has to reconnect.
+    let live = live.take(state.test_drop.unwrap_or(usize::MAX));
+
     Sse::new(retry.chain(live)).keep_alive(KeepAlive::default())
 }
 
@@ -391,9 +397,25 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .append(true)
         .open(path)?;
     let (tx, _) = broadcast::channel::<Message>(64);
+
+    let test_drop = match std::env::var("CHAT_TEST_DROP") {
+        Err(_) => None,
+        Ok(value) => match value.parse::<usize>() {
+            Ok(n) if n > 0 => {
+                println!("test mode: closing each /stream connection after {n} messages");
+                Some(n)
+            }
+            _ => {
+                eprintln!("warning: ignoring CHAT_TEST_DROP={value:?} (expected a positive number)");
+                None
+            }
+        },
+    };
+
     let state = AppState {
         store: Arc::new(Mutex::new(Store { file, next_id })),
         tx,
+        test_drop,
     };
 
     let app = Router::new()

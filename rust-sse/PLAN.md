@@ -265,26 +265,26 @@ History response shape:
 
 **Build**
 
-- [ ] When the SSE connection reopens after a drop, the page loads the missed messages with
+- [x] When the SSE connection reopens after a drop, the page loads the missed messages with
       `GET /messages?after=<highest id the page has>` and adds them
-- [ ] If the response has `"has_more":true`, the page keeps asking (with the new highest id) until it has everything
-- [ ] No message is missing, even one sent in the moment between the drop and the reconnect
-- [ ] No message is shown twice, even if it arrives over both `GET` and SSE
-- [ ] Messages are always shown in `id` order, even if they arrive out of order
-- [ ] **Test switch:** when the server starts with the env var `CHAT_TEST_DROP=<n>`, it closes each `/stream`
+- [x] If the response has `"has_more":true`, the page keeps asking (with the new highest id) until it has everything
+- [x] No message is missing, even one sent in the moment between the drop and the reconnect
+- [x] No message is shown twice, even if it arrives over both `GET` and SSE
+- [x] Messages are always shown in `id` order, even if they arrive out of order
+- [x] **Test switch:** when the server starts with the env var `CHAT_TEST_DROP=<n>`, it closes each `/stream`
       connection after sending `<n>` messages. Browsers then reconnect after 3 seconds and miss whatever is sent
       in between. Without the variable, connections stay open.
 
 **Done when**
 
-- [ ] With `CHAT_TEST_DROP=3 cargo run` and two tabs, sending 10 messages quickly from tab B leaves tab A with
+- [x] With `CHAT_TEST_DROP=3 cargo run` and two tabs, sending 10 messages quickly from tab B leaves tab A with
       all 10, in order, with no duplicates
-- [ ] DevTools → Network in tab A shows the `/stream` connection reopening, followed by a `GET /messages?after=...` request
-- [ ] **More than one page missed:** stop the server, add 300 messages to the file with a script or another
+- [x] DevTools → Network in tab A shows the `/stream` connection reopening, followed by a `GET /messages?after=...` request
+- [x] **More than one page missed:** stop the server, add 300 messages to the file with a script or another
       server instance (`CHAT_DATA_FILE` pointing at the same file), then start the server. A tab that was
       open catches up on all 300 when it reconnects.
 - [ ] Turning Wi-Fi off for 10 seconds while someone else sends messages, then on again: all missed messages appear
-- [ ] Restarting the server while a tab is open: the tab reconnects, misses nothing, and new messages continue
+- [x] Restarting the server while a tab is open: the tab reconnects, misses nothing, and new messages continue
       from the next id
 
 ---

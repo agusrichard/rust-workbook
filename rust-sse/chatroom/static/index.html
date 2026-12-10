@@ -187,6 +187,9 @@
   // GET /messages and from the stream); this makes sure it's shown once.
   const shownIds = new Set();
 
+  // The highest message id in the list (0 = nothing yet).
+  let lastId = 0;
+
   // ---------- Rendering ----------
 
   function formatTime(ms) {
@@ -235,6 +238,7 @@
   function addMessage(msg) {
     if (shownIds.has(msg.id)) return;
     shownIds.add(msg.id);
+    lastId = Math.max(lastId, msg.id);
 
     // Decide before inserting: was the user already looking at the newest message?
     const stick = isNearBottom() || msg.name === myName;
@@ -250,20 +254,64 @@
     if (stick) scrollToBottom();
   }
 
-  // ---------- History (GET /messages) ----------
+  // ---------- History and catch-up (GET /messages) ----------
 
-  async function loadHistory() {
-    try {
-      const res = await fetch("/messages");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+  async function getJson(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
+    return res.json();
+  }
+
+  // First load: the last 50 messages.
+  async function loadRecent() {
+    const data = await getJson("/messages");
+    data.messages.forEach(addMessage);
+    scrollToBottom();
+  }
+
+  // Catch-up: every message with id > after, page by page (each page holds up to 200).
+  async function loadAfter(after) {
+    while (true) {
+      const data = await getJson(`/messages?after=${after}`);
       data.messages.forEach(addMessage);
-      scrollToBottom();
-      noticeEl.textContent = "";
-    } catch (err) {
-      console.error("loading history failed:", err);
-      noticeEl.textContent = "Could not load earlier messages.";
+      if (!data.has_more || data.messages.length === 0) break;
+      // Continue from the last message of THIS page, not from `lastId`:
+      // live messages may already have pushed `lastId` past the gap we're filling.
+      after = data.messages[data.messages.length - 1].id;
     }
+  }
+
+  // Syncing runs one at a time. If the stream reopens while a sync is still
+  // running, the new request waits, and the two are merged by taking the lower id.
+  let syncRunning = false;
+  let syncFrom = null; // id to sync from, or null when nothing is waiting
+
+  function requestSync(from) {
+    syncFrom = syncFrom === null ? from : Math.min(syncFrom, from);
+    if (!syncRunning) runSync();
+  }
+
+  async function runSync() {
+    syncRunning = true;
+    while (syncFrom !== null) {
+      const from = syncFrom;
+      syncFrom = null;
+      try {
+        if (from === 0) {
+          await loadRecent();      // nothing shown yet: load recent history
+        } else {
+          await loadAfter(from);   // fill the gap since the last message we had
+        }
+        noticeEl.textContent = "";
+      } catch (err) {
+        console.error("loading messages failed:", err);
+        noticeEl.textContent = "Could not load messages. Retrying…";
+        // Keep the request and try again in 3 seconds.
+        syncFrom = syncFrom === null ? from : Math.min(syncFrom, from);
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+    }
+    syncRunning = false;
   }
 
   // ---------- Live messages (SSE) ----------
@@ -273,20 +321,19 @@
     statusEl.classList.toggle("live", live);
   }
 
-  let historyLoaded = false;
-
   function connect() {
     const es = new EventSource("/stream");
 
     es.onopen = () => {
       setStatus(true);
-      // Load history only once the stream is open: the server is now subscribed,
-      // so any message sent from this moment reaches us through the stream.
-      // Anything older comes from GET /messages. Duplicates are dropped by addMessage.
-      if (!historyLoaded) {
-        historyLoaded = true;
-        loadHistory();
-      }
+      // Runs on the first connection AND after every reconnect.
+      // The server is now subscribed, so anything sent from this moment arrives
+      // through the stream. Everything before it is loaded with GET:
+      //   - first time (lastId is 0): the recent history
+      //   - after a drop: every message after the last one we had
+      // `lastId` is read right now, before this connection delivers any message,
+      // so it marks exactly where the gap starts. Duplicates are dropped by addMessage.
+      requestSync(lastId);
     };
 
     es.onmessage = (event) => {
