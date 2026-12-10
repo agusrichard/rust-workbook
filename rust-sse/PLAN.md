@@ -70,7 +70,7 @@ This section is the contract. Every step below builds part of it.
 | `GET` | `/messages` | | `200`, history with the **last 50** messages, oldest first |
 | `GET` | `/messages?after=N` | | `200`, history with the **first 200** messages whose `id` is greater than N, oldest first |
 | `POST` | `/messages` | JSON `{"name":"ana","text":"hello!"}` | `201`, the stored message as JSON · `400` with `{"error":"<reason>"}` for invalid input |
-| `GET` | `/events` | | `200`, `content-type: text/event-stream`, stays open |
+| `GET` | `/stream` | | `200`, `content-type: text/event-stream`, stays open |
 
 History response shape:
 
@@ -83,7 +83,7 @@ History response shape:
   (call again with `after=<last id returned>` to get them)
 - A non-numeric `after` value responds `400`
 
-### SSE stream (`GET /events`)
+### SSE stream (`GET /stream`)
 
 - The first thing sent on every connection is a retry line, so browsers reconnect after 3 seconds:
   ```
@@ -201,28 +201,28 @@ History response shape:
 
 ---
 
-### Step 4: Real-Time Stream (`GET /events`) (~1h)
+### Step 4: Real-Time Stream (`GET /stream`) (~1h)
 
 **Goal:** Every new message reaches every connected client immediately.
 
 **Build**
 
-- [ ] `GET /events` responds `200` with `content-type: text/event-stream` and keeps the connection open
-- [ ] Each connection starts with `retry: 3000`
-- [ ] Each accepted message is sent to **every** connected client as an unnamed event with `id:` and `data:` (Spec format)
-- [ ] A message is sent over SSE only **after** it has been saved to the file (Rule 1)
-- [ ] The stream never sends messages from before the connection opened
-- [ ] Idle connections receive a keep-alive comment at least every 15 seconds
-- [ ] Sending messages works when nobody is connected to `/events`
-- [ ] A client that disconnects doesn't cause errors or affect other clients
+- [x] `GET /stream` responds `200` with `content-type: text/event-stream` and keeps the connection open
+- [x] Each connection starts with `retry: 3000`
+- [x] Each accepted message is sent to **every** connected client as an unnamed event with `id:` and `data:` (Spec format)
+- [x] A message is sent over SSE only **after** it has been saved to the file (Rule 1)
+- [x] The stream never sends messages from before the connection opened
+- [x] Idle connections receive a keep-alive comment at least every 15 seconds
+- [x] Sending messages works when nobody is connected to `/stream`
+- [x] A client that disconnects doesn't cause errors or affect other clients
 
 **Done when**
 
-- [ ] `curl -N localhost:3000/events` prints `retry: 3000` and then waits (no old messages appear)
-- [ ] With `curl -N` running in terminal A, a `POST` from terminal B appears in A within a second
-- [ ] Two `curl -N` terminals both receive every message
-- [ ] After about 15 seconds of no messages, a line starting with `:` appears
-- [ ] Pressing Ctrl-C on one `curl -N` doesn't stop the other from receiving messages
+- [x] `curl -N localhost:3000/stream` prints `retry: 3000` and then waits (no old messages appear)
+- [x] With `curl -N` running in terminal A, a `POST` from terminal B appears in A within a second
+- [x] Two `curl -N` terminals both receive every message
+- [x] After about 15 seconds of no messages, a line starting with `:` appears
+- [x] Pressing Ctrl-C on one `curl -N` doesn't stop the other from receiving messages
 
 ---
 
@@ -271,7 +271,7 @@ History response shape:
 - [ ] No message is missing, even one sent in the moment between the drop and the reconnect
 - [ ] No message is shown twice, even if it arrives over both `GET` and SSE
 - [ ] Messages are always shown in `id` order, even if they arrive out of order
-- [ ] **Test switch:** when the server starts with the env var `CHAT_TEST_DROP=<n>`, it closes each `/events`
+- [ ] **Test switch:** when the server starts with the env var `CHAT_TEST_DROP=<n>`, it closes each `/stream`
       connection after sending `<n>` messages. Browsers then reconnect after 3 seconds and miss whatever is sent
       in between. Without the variable, connections stay open.
 
@@ -279,7 +279,7 @@ History response shape:
 
 - [ ] With `CHAT_TEST_DROP=3 cargo run` and two tabs, sending 10 messages quickly from tab B leaves tab A with
       all 10, in order, with no duplicates
-- [ ] DevTools → Network in tab A shows the `/events` connection reopening, followed by a `GET /messages?after=...` request
+- [ ] DevTools → Network in tab A shows the `/stream` connection reopening, followed by a `GET /messages?after=...` request
 - [ ] **More than one page missed:** stop the server, add 300 messages to the file with a script or another
       server instance (`CHAT_DATA_FILE` pointing at the same file), then start the server. A tab that was
       open catches up on all 300 when it reconnects.
@@ -317,7 +317,7 @@ History response shape:
       connects or disconnects. The page shows "N online".
 - [ ] **Rate limit:** more than 5 messages in 10 seconds from the same name responds `429 Too Many Requests`
       with `{"error":"slow down"}`, and the page shows it
-- [ ] **Compare with Last-Event-ID:** add a mode where the server reads the `Last-Event-ID` header on `/events`
+- [ ] **Compare with Last-Event-ID:** add a mode where the server reads the `Last-Event-ID` header on `/stream`
       and replays the missed messages itself, so the page needs no `GET` after reconnecting. Write down which
       design you prefer and why.
 

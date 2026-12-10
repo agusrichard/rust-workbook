@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
@@ -9,14 +10,24 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use axum::extract::rejection::{JsonRejection, QueryRejection};
-use axum::extract::{Query, State};
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::{
-    Json, Router,
-    http::StatusCode,
-    response::{Html, IntoResponse, Response},
+    Router,
+    extract::State,
+    response::{
+        Html,
+        sse::{Event, KeepAlive, Sse},
+    },
     routing::get,
 };
+use futures::StreamExt;
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
+
+use axum::extract::Query;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_DATA_FILE: &str = "data/messages.jsonl";
@@ -64,6 +75,7 @@ struct Store {
 #[derive(Clone)]
 struct AppState {
     store: Arc<Mutex<Store>>,
+    tx: broadcast::Sender<Message>,
 }
 
 enum AppError {
@@ -293,6 +305,8 @@ async fn send_message(
         .map_err(to_internal(AppError::SaveFailed, "failed to lock Mutex"))?;
     let message = save_message(&mut store, name, text)?;
 
+    let _ = state.tx.send(message.clone());
+
     Ok((StatusCode::CREATED, Json(message)))
 }
 
@@ -336,6 +350,31 @@ async fn get_messages(
     Ok((StatusCode::OK, Json(response)))
 }
 
+async fn stream_messages(
+    State(state): State<AppState>,
+) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+    let rx = state.tx.subscribe();
+
+    let retry = futures::stream::once(async {
+        Ok(Event::default().retry(std::time::Duration::from_millis(3000)))
+    });
+
+    let live = BroadcastStream::new(rx).filter_map(|item| async move {
+        let message = item.ok()?; // skip Lagged errors
+        let event = Event::default()
+            .id(message.id.to_string())
+            .json_data(&message) // replaces the manual serde_json::to_string
+            .map_err(to_internal(
+                AppError::GetFailed,
+                "failed to serialize message",
+            ))
+            .ok()?;
+        Some(Ok(event))
+    });
+
+    Sse::new(retry.chain(live)).keep_alive(KeepAlive::default())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let path_str =
@@ -351,13 +390,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .create(true)
         .append(true)
         .open(path)?;
+    let (tx, _) = broadcast::channel::<Message>(64);
     let state = AppState {
         store: Arc::new(Mutex::new(Store { file, next_id })),
+        tx,
     };
 
     let app = Router::new()
         .route("/", get(index))
         .route("/messages", get(get_messages).post(send_message))
+        .route("/stream", get(stream_messages))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(host).await?;
