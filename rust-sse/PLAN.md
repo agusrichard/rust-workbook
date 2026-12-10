@@ -232,29 +232,29 @@ History response shape:
 
 **Build**
 
-- [ ] **Name:** on first visit, the page asks for a name (an input on the page, not a browser `prompt()`).
+- [x] **Name:** on first visit, the page asks for a name (an input on the page, not a browser `prompt()`).
       The name is remembered across page reloads, and there's a way to change it.
-- [ ] **Message list:** each message shows the name, the time (`HH:MM` from `sent_at`) and the text.
+- [x] **Message list:** each message shows the name, the time (`HH:MM` from `sent_at`) and the text.
       Your own messages look different from other people's (e.g. aligned right or a different color).
-- [ ] **On page load:** the page shows the last 50 messages from `GET /messages`, then shows live messages from SSE
-- [ ] **Sending:** a text box and a Send button. Pressing Enter sends too.
+- [x] **On page load:** the page shows the last 50 messages from `GET /messages`, then shows live messages from SSE
+- [x] **Sending:** a text box and a Send button. Pressing Enter sends too.
   - Empty or spaces-only text isn't sent
   - The text box clears only after the server responds `201`
   - On `400` or `500`, the server's `error` text is shown near the text box and the typed text stays
-- [ ] The page follows Rule 6: a sent message only appears when it arrives from the server
-- [ ] The page follows Rule 5: a message `<b>hi</b>` shows those exact characters, not bold text
-- [ ] The list scrolls to the newest message when one arrives, if the user was already at the bottom
-- [ ] **Connection indicator:** "● Live" (green) while connected, "● Reconnecting…" (grey) after a drop.
+- [x] The page follows Rule 6: a sent message only appears when it arrives from the server
+- [x] The page follows Rule 5: a message `<b>hi</b>` shows those exact characters, not bold text
+- [x] The list scrolls to the newest message when one arrives, if the user was already at the bottom
+- [x] **Connection indicator:** "● Live" (green) while connected, "● Reconnecting…" (grey) after a drop.
       It goes back to "Live" by itself.
 
 **Done when**
 
-- [ ] In two tabs with different names, messages from either tab appear in both
-- [ ] Reloading a tab shows the recent history and keeps the chosen name
-- [ ] Restarting the server and reloading the page still shows the old messages
-- [ ] Sending `<script>alert(1)</script>` shows that text, and no alert pops up
-- [ ] Sending a 501-character message shows the error, and the text stays in the box
-- [ ] Stopping the server turns the indicator grey. Starting it again turns it green with no reload.
+- [x] In two tabs with different names, messages from either tab appear in both
+- [x] Reloading a tab shows the recent history and keeps the chosen name
+- [x] Restarting the server and reloading the page still shows the old messages
+- [x] Sending `<script>alert(1)</script>` shows that text, and no alert pops up
+- [x] Sending a 501-character message shows the error, and the text stays in the box
+- [x] Stopping the server turns the indicator grey. Starting it again turns it green with no reload.
 
 ---
 

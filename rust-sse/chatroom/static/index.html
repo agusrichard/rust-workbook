@@ -1,1 +1,402 @@
-<h1>Chatroom</h1>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatroom</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --surface: #ffffff;
+    --text: #23262b;
+    --muted: #6b717b;
+    --border: #e2dfd8;
+    --accent: #2f6fdb;
+    --mine: #2f6fdb;
+    --mine-text: #ffffff;
+    --live: #1f9d55;
+    --off: #8a8f98;
+    --error: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c; --surface: #1f2227; --text: #e6e6e3; --muted: #9aa0a8;
+      --border: #30343b; --accent: #7aa7f5; --mine: #3b6fd1; --mine-text: #ffffff;
+      --live: #4cc38a; --off: #7d838c; --error: #ff7b6b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  button { font: inherit; cursor: pointer; }
+  input { font: inherit; color: inherit; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 20px; margin: 0; }
+  .status { font-size: 14px; font-weight: 600; color: var(--off); }
+  .status.live { color: var(--live); }
+  .me { margin-left: auto; font-size: 14px; color: var(--muted); }
+  .me strong { color: var(--text); }
+  .link {
+    border: none; background: none; padding: 0 0 0 4px;
+    color: var(--accent); text-decoration: underline; font-size: 14px;
+  }
+
+  /* Message list */
+  #notice { margin: 0; padding: 8px 20px; color: var(--error); font-size: 14px; }
+  #notice:empty { display: none; }
+  #list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .msg {
+    max-width: min(75%, 560px);
+    align-self: flex-start;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .msg.mine {
+    align-self: flex-end;
+    background: var(--mine);
+    border-color: var(--mine);
+    color: var(--mine-text);
+  }
+  .msg .meta { display: flex; gap: 8px; font-size: 12px; color: var(--muted); }
+  .msg.mine .meta { color: rgba(255, 255, 255, 0.8); }
+  .msg .name { font-weight: 650; }
+  .msg .text {
+    margin: 2px 0 0;
+    white-space: pre-wrap;        /* keep the user's spaces and line breaks */
+    overflow-wrap: anywhere;      /* break very long words instead of overflowing */
+  }
+
+  /* Send form */
+  #send-form {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+  #send-form input {
+    flex: 1; min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg);
+  }
+  #send-form button, #name-form button {
+    padding: 10px 18px;
+    border: none; border-radius: 8px;
+    background: var(--accent); color: #fff; font-weight: 600;
+  }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .error { flex-basis: 100%; margin: 0; color: var(--error); font-size: 14px; }
+  .error:empty { display: none; }
+
+  /* Name dialog */
+  #name-overlay {
+    position: fixed; inset: 0;
+    display: grid; place-items: center;
+    background: rgba(0, 0, 0, 0.45);
+    padding: 16px;
+  }
+  #name-overlay[hidden] { display: none; }
+  #name-form {
+    width: min(100%, 360px);
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 24px;
+    background: var(--surface);
+    border-radius: 12px;
+  }
+  #name-form h2 { margin: 0; font-size: 20px; }
+  #name-form p { margin: 0; color: var(--muted); font-size: 14px; }
+  #name-form input {
+    padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Chatroom</h1>
+  <span id="status" class="status">● Connecting…</span>
+  <span class="me">You are <strong id="me-name"></strong><button id="change-name" class="link" type="button">change</button></span>
+</header>
+
+<p id="notice" role="alert"></p>
+<main id="list" aria-live="polite"></main>
+
+<form id="send-form" autocomplete="off">
+  <input id="text" placeholder="Type a message…" aria-label="Message">
+  <button id="send" type="submit">Send</button>
+  <p id="send-error" class="error" role="alert"></p>
+</form>
+
+<div id="name-overlay" hidden>
+  <form id="name-form" autocomplete="off">
+    <h2>Pick a name</h2>
+    <p>Everyone in the room sees it next to your messages.</p>
+    <input id="name-input" placeholder="Your name" aria-label="Your name">
+    <p id="name-error" class="error" role="alert"></p>
+    <button type="submit">Join chat</button>
+  </form>
+</div>
+
+<script>
+  const NAME_KEY = "chatroom.name";
+  const NAME_MAX = 20;
+
+  const statusEl = document.getElementById("status");
+  const noticeEl = document.getElementById("notice");
+  const listEl = document.getElementById("list");
+  const meNameEl = document.getElementById("me-name");
+  const sendForm = document.getElementById("send-form");
+  const textEl = document.getElementById("text");
+  const sendBtn = document.getElementById("send");
+  const sendErrorEl = document.getElementById("send-error");
+  const overlayEl = document.getElementById("name-overlay");
+  const nameForm = document.getElementById("name-form");
+  const nameInput = document.getElementById("name-input");
+  const nameErrorEl = document.getElementById("name-error");
+
+  let myName = localStorage.getItem(NAME_KEY) || "";
+
+  // Ids of messages already in the list. A message can arrive twice (from
+  // GET /messages and from the stream); this makes sure it's shown once.
+  const shownIds = new Set();
+
+  // ---------- Rendering ----------
+
+  function formatTime(ms) {
+    const d = new Date(ms);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
+
+  function isNearBottom() {
+    return listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 40;
+  }
+
+  function scrollToBottom() {
+    listEl.scrollTop = listEl.scrollHeight;
+  }
+
+  function renderMessage(msg) {
+    const el = document.createElement("article");
+    el.className = "msg";
+    el.dataset.id = msg.id;
+    el.dataset.name = msg.name;
+    if (msg.name === myName) el.classList.add("mine");
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = msg.name;            // textContent: shown as plain text, never as HTML
+
+    const time = document.createElement("time");
+    time.textContent = formatTime(msg.sent_at);
+    time.title = new Date(msg.sent_at).toLocaleString();
+
+    const text = document.createElement("p");
+    text.className = "text";
+    text.textContent = msg.text;            // textContent again: "<b>hi</b>" stays as those characters
+
+    meta.append(name, time);
+    el.append(meta, text);
+    return el;
+  }
+
+  // Adds a message to the list: once only, and in id order.
+  function addMessage(msg) {
+    if (shownIds.has(msg.id)) return;
+    shownIds.add(msg.id);
+
+    // Decide before inserting: was the user already looking at the newest message?
+    const stick = isNearBottom() || msg.name === myName;
+
+    // Find where it belongs. New messages almost always go last, so walk from the end.
+    let before = null;
+    for (let node = listEl.lastElementChild; node; node = node.previousElementSibling) {
+      if (Number(node.dataset.id) < msg.id) break;
+      before = node;
+    }
+    listEl.insertBefore(renderMessage(msg), before);
+
+    if (stick) scrollToBottom();
+  }
+
+  // ---------- History (GET /messages) ----------
+
+  async function loadHistory() {
+    try {
+      const res = await fetch("/messages");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      data.messages.forEach(addMessage);
+      scrollToBottom();
+      noticeEl.textContent = "";
+    } catch (err) {
+      console.error("loading history failed:", err);
+      noticeEl.textContent = "Could not load earlier messages.";
+    }
+  }
+
+  // ---------- Live messages (SSE) ----------
+
+  function setStatus(live) {
+    statusEl.textContent = live ? "● Live" : "● Reconnecting…";
+    statusEl.classList.toggle("live", live);
+  }
+
+  let historyLoaded = false;
+
+  function connect() {
+    const es = new EventSource("/stream");
+
+    es.onopen = () => {
+      setStatus(true);
+      // Load history only once the stream is open: the server is now subscribed,
+      // so any message sent from this moment reaches us through the stream.
+      // Anything older comes from GET /messages. Duplicates are dropped by addMessage.
+      if (!historyLoaded) {
+        historyLoaded = true;
+        loadHistory();
+      }
+    };
+
+    es.onmessage = (event) => {
+      try {
+        addMessage(JSON.parse(event.data));
+      } catch (err) {
+        console.error("bad message from stream:", event.data, err);
+      }
+    };
+
+    es.onerror = () => {
+      setStatus(false);
+      // Normally the browser retries by itself (readyState goes back to CONNECTING).
+      // If it gave up for good (CLOSED), start a new connection ourselves.
+      if (es.readyState === EventSource.CLOSED) {
+        setTimeout(connect, 3000);
+      }
+    };
+  }
+
+  // ---------- Sending (POST /messages) ----------
+
+  function showSendError(message) {
+    sendErrorEl.textContent = message;
+  }
+
+  sendForm.addEventListener("submit", async (event) => {
+    event.preventDefault();               // stay on the page; we send with fetch instead
+    const text = textEl.value;
+    if (text.trim() === "") return;       // don't send empty or spaces-only text
+
+    sendBtn.disabled = true;
+    showSendError("");
+
+    try {
+      const res = await fetch("/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: myName, text }),
+      });
+
+      if (res.status === 201) {
+        // Clear the box, but don't add the message here: it appears when it
+        // comes back through the stream, like everyone else's.
+        textEl.value = "";
+      } else {
+        let message = `Something went wrong (HTTP ${res.status}).`;
+        try {
+          const body = await res.json();
+          if (body.error) message = body.error;
+        } catch { /* the body wasn't JSON; keep the generic message */ }
+        showSendError(message);
+      }
+    } catch (err) {
+      console.error("sending failed:", err);
+      showSendError("Could not reach the server. Your message wasn't sent.");
+    } finally {
+      sendBtn.disabled = false;
+      textEl.focus();
+    }
+  });
+
+  textEl.addEventListener("input", () => showSendError(""));
+
+  // ---------- Name ----------
+
+  function applyName(name) {
+    myName = name;
+    meNameEl.textContent = name;
+    // Re-mark which messages are "mine" for the new name.
+    for (const el of listEl.children) {
+      el.classList.toggle("mine", el.dataset.name === myName);
+    }
+  }
+
+  function askName() {
+    nameInput.value = myName;
+    nameErrorEl.textContent = "";
+    overlayEl.hidden = false;
+    nameInput.focus();
+  }
+
+  nameForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = nameInput.value.trim();
+    if (name === "") {
+      nameErrorEl.textContent = "Please enter a name.";
+      return;
+    }
+    // [...name] counts characters the same way the server does (not UTF-16 units).
+    if ([...name].length > NAME_MAX) {
+      nameErrorEl.textContent = `A name can be at most ${NAME_MAX} characters.`;
+      return;
+    }
+    localStorage.setItem(NAME_KEY, name);
+    applyName(name);
+    overlayEl.hidden = true;
+    textEl.focus();
+  });
+
+  document.getElementById("change-name").addEventListener("click", askName);
+
+  // ---------- Start ----------
+
+  if (myName) {
+    applyName(myName);
+  } else {
+    askName();
+  }
+  connect();
+</script>
+</body>
+</html>
