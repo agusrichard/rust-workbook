@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatroom</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --surface: #ffffff;
+    --text: #23262b;
+    --muted: #6b717b;
+    --border: #e2dfd8;
+    --accent: #2f6fdb;
+    --mine: #2f6fdb;
+    --mine-text: #ffffff;
+    --live: #1f9d55;
+    --off: #8a8f98;
+    --error: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c; --surface: #1f2227; --text: #e6e6e3; --muted: #9aa0a8;
+      --border: #30343b; --accent: #7aa7f5; --mine: #3b6fd1; --mine-text: #ffffff;
+      --live: #4cc38a; --off: #7d838c; --error: #ff7b6b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  button { font: inherit; cursor: pointer; }
+  input { font: inherit; color: inherit; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 20px; margin: 0; }
+  .status { font-size: 14px; font-weight: 600; color: var(--off); }
+  .status.live { color: var(--live); }
+  .online { font-size: 14px; color: var(--muted); }
+  .mode {
+    font-size: 12px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted);
+  }
+  .mode[hidden] { display: none; }
+  .me { margin-left: auto; font-size: 14px; color: var(--muted); }
+  .me strong { color: var(--text); }
+  .link {
+    border: none; background: none; padding: 0 0 0 4px;
+    color: var(--accent); text-decoration: underline; font-size: 14px;
+  }
+
+  /* Message list */
+  #notice { margin: 0; padding: 8px 20px; color: var(--error); font-size: 14px; }
+  #notice:empty { display: none; }
+  #older-bar { display: flex; justify-content: center; padding: 8px 20px 0; }
+  #older-bar[hidden] { display: none; }
+  #load-older {
+    padding: 4px 14px; font-size: 14px;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface); color: var(--text);
+  }
+  #list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .msg {
+    max-width: min(75%, 560px);
+    align-self: flex-start;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .msg.mine {
+    align-self: flex-end;
+    background: var(--mine);
+    border-color: var(--mine);
+    color: var(--mine-text);
+  }
+  .msg .meta { display: flex; gap: 8px; font-size: 12px; color: var(--muted); }
+  .msg.mine .meta { color: rgba(255, 255, 255, 0.8); }
+  .msg .name { font-weight: 650; }
+  .msg .text {
+    margin: 2px 0 0;
+    white-space: pre-wrap;        /* keep the user's spaces and line breaks */
+    overflow-wrap: anywhere;      /* break very long words instead of overflowing */
+  }
+
+  /* Send form */
+  #send-form {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+  #send-form input {
+    flex: 1; min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg);
+  }
+  #send-form button, #name-form button {
+    padding: 10px 18px;
+    border: none; border-radius: 8px;
+    background: var(--accent); color: #fff; font-weight: 600;
+  }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .error { flex-basis: 100%; margin: 0; color: var(--error); font-size: 14px; }
+  .error:empty { display: none; }
+
+  /* Name dialog */
+  #name-overlay {
+    position: fixed; inset: 0;
+    display: grid; place-items: center;
+    background: rgba(0, 0, 0, 0.45);
+    padding: 16px;
+  }
+  #name-overlay[hidden] { display: none; }
+  #name-form {
+    width: min(100%, 360px);
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 24px;
+    background: var(--surface);
+    border-radius: 12px;
+  }
+  #name-form h2 { margin: 0; font-size: 20px; }
+  #name-form p { margin: 0; color: var(--muted); font-size: 14px; }
+  #name-form input {
+    padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Chatroom</h1>
+  <span id="status" class="status">● Connecting…</span>
+  <span id="online" class="online"></span>
+  <span id="mode" class="mode" title="Missed messages are replayed by the stream (Last-Event-ID) instead of loaded with GET" hidden>Last-Event-ID mode</span>
+  <span class="me">You are <strong id="me-name"></strong><button id="change-name" class="link" type="button">change</button></span>
+</header>
+
+<p id="notice" role="alert"></p>
+<div id="older-bar" hidden><button id="load-older" type="button">Load older messages</button></div>
+<main id="list" aria-live="polite"></main>
+
+<form id="send-form" autocomplete="off">
+  <input id="text" placeholder="Type a message…" aria-label="Message">
+  <button id="send" type="submit">Send</button>
+  <p id="send-error" class="error" role="alert"></p>
+</form>
+
+<div id="name-overlay" hidden>
+  <form id="name-form" autocomplete="off">
+    <h2>Pick a name</h2>
+    <p>Everyone in the room sees it next to your messages.</p>
+    <input id="name-input" placeholder="Your name" aria-label="Your name">
+    <p id="name-error" class="error" role="alert"></p>
+    <button type="submit">Join chat</button>
+  </form>
+</div>
+
+<script>
+  const NAME_KEY = "chatroom.name";
+  const NAME_MAX = 20;
+
+  // Open the page as /?replay to use Last-Event-ID mode: the stream sends the
+  // recent history and replays missed messages itself, and the page never
+  // calls GET /messages to catch up. Without it, the page uses GET (the default).
+  const REPLAY_MODE = new URLSearchParams(location.search).has("replay");
+
+  const statusEl = document.getElementById("status");
+  const onlineEl = document.getElementById("online");
+  const olderBar = document.getElementById("older-bar");
+  const olderBtn = document.getElementById("load-older");
+  const noticeEl = document.getElementById("notice");
+  const listEl = document.getElementById("list");
+  const meNameEl = document.getElementById("me-name");
+  const sendForm = document.getElementById("send-form");
+  const textEl = document.getElementById("text");
+  const sendBtn = document.getElementById("send");
+  const sendErrorEl = document.getElementById("send-error");
+  const overlayEl = document.getElementById("name-overlay");
+  const nameForm = document.getElementById("name-form");
+  const nameInput = document.getElementById("name-input");
+  const nameErrorEl = document.getElementById("name-error");
+
+  let myName = localStorage.getItem(NAME_KEY) || "";
+
+  // Ids of messages already in the list. A message can arrive twice (from
+  // GET /messages and from the stream); this makes sure it's shown once.
+  const shownIds = new Set();
+
+  // The highest message id in the list (0 = nothing yet).
+  let lastId = 0;
+
+  // Whether older messages exist before the first one in the list.
+  let loadingOlder = false;
+  function setHasOlder(value) {
+    olderBar.hidden = !value;
+  }
+
+  // ---------- Rendering ----------
+
+  function formatTime(ms) {
+    const d = new Date(ms);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
+
+  function isNearBottom() {
+    return listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 40;
+  }
+
+  function scrollToBottom() {
+    listEl.scrollTop = listEl.scrollHeight;
+  }
+
+  function renderMessage(msg) {
+    const el = document.createElement("article");
+    el.className = "msg";
+    el.dataset.id = msg.id;
+    el.dataset.name = msg.name;
+    if (msg.name === myName) el.classList.add("mine");
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = msg.name;            // textContent: shown as plain text, never as HTML
+
+    const time = document.createElement("time");
+    time.textContent = formatTime(msg.sent_at);
+    time.title = new Date(msg.sent_at).toLocaleString();
+
+    const text = document.createElement("p");
+    text.className = "text";
+    text.textContent = msg.text;            // textContent again: "<b>hi</b>" stays as those characters
+
+    meta.append(name, time);
+    el.append(meta, text);
+    return el;
+  }
+
+  // Adds a message to the list: once only, and in id order.
+  function addMessage(msg) {
+    if (shownIds.has(msg.id)) return;
+    shownIds.add(msg.id);
+    lastId = Math.max(lastId, msg.id);
+
+    // Decide before inserting: was the user already looking at the newest message?
+    const stick = isNearBottom() || msg.name === myName;
+
+    // Find where it belongs. New messages almost always go last, so walk from the end.
+    let before = null;
+    for (let node = listEl.lastElementChild; node; node = node.previousElementSibling) {
+      if (Number(node.dataset.id) < msg.id) break;
+      before = node;
+    }
+    listEl.insertBefore(renderMessage(msg), before);
+
+    // In Last-Event-ID mode there's no GET response to say whether older messages
+    // exist. Ids start at 1 and have no gaps, so "first id > 1" means they do.
+    if (REPLAY_MODE && !loadingOlder && listEl.firstElementChild.dataset.id === String(msg.id)) {
+      setHasOlder(msg.id > 1);
+    }
+
+    if (stick && !loadingOlder) scrollToBottom();
+  }
+
+  // ---------- History and catch-up (GET /messages) ----------
+
+  async function getJson(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
+    return res.json();
+  }
+
+  // First load: the last 50 messages.
+  async function loadRecent() {
+    const data = await getJson("/messages");
+    data.messages.forEach(addMessage);
+    setHasOlder(data.has_more);
+    scrollToBottom();
+  }
+
+  // "Load older messages": the 50 messages before the first one in the list.
+  async function loadOlder() {
+    const first = listEl.firstElementChild;
+    if (!first) return;
+    olderBtn.disabled = true;
+    try {
+      const data = await getJson(`/messages?before=${first.dataset.id}`);
+      // Adding messages at the top pushes everything down. Remember the scroll
+      // position and correct it afterwards, so the view stays where it was.
+      const prevHeight = listEl.scrollHeight;
+      const prevTop = listEl.scrollTop;
+      loadingOlder = true;
+      data.messages.forEach(addMessage);
+      loadingOlder = false;
+      listEl.scrollTop = prevTop + (listEl.scrollHeight - prevHeight);
+      setHasOlder(data.has_more);
+    } catch (err) {
+      console.error("loading older messages failed:", err);
+      noticeEl.textContent = "Could not load older messages.";
+    } finally {
+      loadingOlder = false;
+      olderBtn.disabled = false;
+    }
+  }
+
+  olderBtn.addEventListener("click", loadOlder);
+
+  // Catch-up: every message with id > after, page by page (each page holds up to 200).
+  async function loadAfter(after) {
+    while (true) {
+      const data = await getJson(`/messages?after=${after}`);
+      data.messages.forEach(addMessage);
+      if (!data.has_more || data.messages.length === 0) break;
+      // Continue from the last message of THIS page, not from `lastId`:
+      // live messages may already have pushed `lastId` past the gap we're filling.
+      after = data.messages[data.messages.length - 1].id;
+    }
+  }
+
+  // Syncing runs one at a time. If the stream reopens while a sync is still
+  // running, the new request waits, and the two are merged by taking the lower id.
+  let syncRunning = false;
+  let syncFrom = null; // id to sync from, or null when nothing is waiting
+
+  function requestSync(from) {
+    syncFrom = syncFrom === null ? from : Math.min(syncFrom, from);
+    if (!syncRunning) runSync();
+  }
+
+  async function runSync() {
+    syncRunning = true;
+    while (syncFrom !== null) {
+      const from = syncFrom;
+      syncFrom = null;
+      try {
+        if (from === 0) {
+          await loadRecent();      // nothing shown yet: load recent history
+        } else {
+          await loadAfter(from);   // fill the gap since the last message we had
+        }
+        noticeEl.textContent = "";
+      } catch (err) {
+        console.error("loading messages failed:", err);
+        noticeEl.textContent = "Could not load messages. Retrying…";
+        // Keep the request and try again in 3 seconds.
+        syncFrom = syncFrom === null ? from : Math.min(syncFrom, from);
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+    }
+    syncRunning = false;
+  }
+
+  // ---------- Live messages (SSE) ----------
+
+  function setStatus(live) {
+    statusEl.textContent = live ? "● Live" : "● Reconnecting…";
+    statusEl.classList.toggle("live", live);
+  }
+
+  function setOnline(count) {
+    onlineEl.textContent = count === null ? "" : `${count} online`;
+  }
+
+  function streamUrl() {
+    if (!REPLAY_MODE) return "/stream";
+    // The browser adds the Last-Event-ID header on its own reconnects, but not
+    // to a brand-new EventSource. So when we open one ourselves, pass the id.
+    return lastId > 0 ? `/stream?replay=true&last_id=${lastId}` : "/stream?replay=true";
+  }
+
+  function connect() {
+    const es = new EventSource(streamUrl());
+
+    es.addEventListener("presence", (event) => {
+      setOnline(JSON.parse(event.data).online);
+    });
+
+    es.onopen = () => {
+      setStatus(true);
+      // Last-Event-ID mode: the server sends the history / missed messages itself.
+      if (REPLAY_MODE) return;
+      // Runs on the first connection AND after every reconnect.
+      // The server is now subscribed, so anything sent from this moment arrives
+      // through the stream. Everything before it is loaded with GET:
+      //   - first time (lastId is 0): the recent history
+      //   - after a drop: every message after the last one we had
+      // `lastId` is read right now, before this connection delivers any message,
+      // so it marks exactly where the gap starts. Duplicates are dropped by addMessage.
+      requestSync(lastId);
+    };
+
+    es.onmessage = (event) => {
+      try {
+        addMessage(JSON.parse(event.data));
+      } catch (err) {
+        console.error("bad message from stream:", event.data, err);
+      }
+    };
+
+    es.onerror = () => {
+      setStatus(false);
+      setOnline(null);
+      // Normally the browser retries by itself (readyState goes back to CONNECTING).
+      // If it gave up for good (CLOSED), start a new connection ourselves.
+      if (es.readyState === EventSource.CLOSED) {
+        setTimeout(connect, 3000);
+      }
+    };
+  }
+
+  // ---------- Sending (POST /messages) ----------
+
+  function showSendError(message) {
+    // Showing or hiding the error changes the form's height, which changes the
+    // list's height. Stay at the bottom if we were there.
+    const stick = isNearBottom();
+    sendErrorEl.textContent = message;
+    if (stick) scrollToBottom();
+  }
+
+  sendForm.addEventListener("submit", async (event) => {
+    event.preventDefault();               // stay on the page; we send with fetch instead
+    const text = textEl.value;
+    if (text.trim() === "") return;       // don't send empty or spaces-only text
+
+    sendBtn.disabled = true;
+    showSendError("");
+
+    try {
+      const res = await fetch("/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: myName, text }),
+      });
+
+      if (res.status === 201) {
+        // Clear the box, but don't add the message here: it appears when it
+        // comes back through the stream, like everyone else's.
+        textEl.value = "";
+      } else {
+        let message = `Something went wrong (HTTP ${res.status}).`;
+        try {
+          const body = await res.json();
+          if (body.error) message = body.error;
+        } catch { /* the body wasn't JSON; keep the generic message */ }
+        showSendError(message);
+      }
+    } catch (err) {
+      console.error("sending failed:", err);
+      showSendError("Could not reach the server. Your message wasn't sent.");
+    } finally {
+      sendBtn.disabled = false;
+      textEl.focus();
+    }
+  });
+
+  textEl.addEventListener("input", () => showSendError(""));
+
+  // ---------- Name ----------
+
+  function applyName(name) {
+    myName = name;
+    meNameEl.textContent = name;
+    // Re-mark which messages are "mine" for the new name.
+    for (const el of listEl.children) {
+      el.classList.toggle("mine", el.dataset.name === myName);
+    }
+  }
+
+  function askName() {
+    nameInput.value = myName;
+    nameErrorEl.textContent = "";
+    overlayEl.hidden = false;
+    nameInput.focus();
+  }
+
+  nameForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = nameInput.value.trim();
+    if (name === "") {
+      nameErrorEl.textContent = "Please enter a name.";
+      return;
+    }
+    // [...name] counts characters the same way the server does (not UTF-16 units).
+    if ([...name].length > NAME_MAX) {
+      nameErrorEl.textContent = `A name can be at most ${NAME_MAX} characters.`;
+      return;
+    }
+    localStorage.setItem(NAME_KEY, name);
+    applyName(name);
+    overlayEl.hidden = true;
+    textEl.focus();
+  });
+
+  document.getElementById("change-name").addEventListener("click", askName);
+
+  // ---------- Start ----------
+
+  document.getElementById("mode").hidden = !REPLAY_MODE;
+
+  if (myName) {
+    applyName(myName);
+  } else {
+    askName();
+  }
+  connect();
+</script>
+</body>
+</html>
