@@ -1,40 +1,39 @@
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::error::Error;
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Write};
-use std::io::{Read, Seek, SeekFrom};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::{
-    fs::OpenOptions,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::Json;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use axum::{
-    Router,
-    extract::State,
+    Json, Router,
+    extract::{
+        Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
+    http::{HeaderMap, StatusCode},
     response::{
-        Html,
+        Html, IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
     },
     routing::get,
 };
-use futures::StreamExt;
+use futures::{Stream, StreamExt, stream};
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 
-use axum::extract::Query;
-use axum::extract::rejection::{JsonRejection, QueryRejection};
-use serde::{Deserialize, Serialize};
-
 const DEFAULT_DATA_FILE: &str = "data/messages.jsonl";
-/// How many messages `GET /messages` returns.
+/// How many messages `GET /messages` and `GET /messages?before=N` return.
 const LAST_LIMIT: usize = 50;
 /// How many messages `GET /messages?after=N` returns at most.
 const AFTER_LIMIT: usize = 200;
+/// Rate limit: at most this many messages per name...
+const RATE_LIMIT_COUNT: usize = 5;
+/// ...within this window.
+const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(10);
 
 #[derive(Deserialize)]
 struct SendMessageRequest {
@@ -65,23 +64,50 @@ struct ErrorResponse {
 struct QueryParams {
     // u64, not u128: the query string parser (serde_urlencoded) can't parse u128.
     after: Option<u64>,
+    before: Option<u64>,
+}
+
+/// Query parameters of `GET /stream`.
+#[derive(Deserialize)]
+struct StreamParams {
+    /// `?replay=true`: Last-Event-ID mode. The stream itself sends history and
+    /// replays missed messages, instead of the page loading them with GET.
+    #[serde(default)]
+    replay: bool,
+    /// Fallback for `Last-Event-ID` when the page opens a brand-new connection
+    /// (the browser only sends the header on its own automatic reconnects).
+    last_id: Option<u64>,
 }
 
 struct Store {
     file: File,
     next_id: u128,
+    /// When each name last sent messages, for the rate limit.
+    recent_sends: HashMap<String, VecDeque<Instant>>,
+}
+
+/// Everything that goes out over the broadcast channel to the open streams.
+#[derive(Clone)]
+enum ServerEvent {
+    /// A new chat message.
+    Message(Message),
+    /// The number of open streams changed.
+    Presence(usize),
 }
 
 #[derive(Clone)]
 struct AppState {
     store: Arc<Mutex<Store>>,
-    tx: broadcast::Sender<Message>,
+    tx: broadcast::Sender<ServerEvent>,
+    /// Number of open `/stream` connections.
+    online: Arc<Mutex<usize>>,
     /// Test switch (CHAT_TEST_DROP): close each /stream connection after this many messages.
     test_drop: Option<usize>,
 }
 
 enum AppError {
     InvalidInput(String),
+    RateLimited,
     SaveFailed,
     GetFailed,
 }
@@ -90,6 +116,7 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             AppError::InvalidInput(msg) => (StatusCode::BAD_REQUEST, msg),
+            AppError::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "slow down".to_string()),
             AppError::SaveFailed => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "could not save message".to_string(),
@@ -193,8 +220,34 @@ fn verify_input(payload: SendMessageRequest) -> Result<(String, String), AppErro
     Ok((name.to_string(), text.to_string()))
 }
 
+/// Rate limit check for `name`. Forgets sends older than the window (for every
+/// name, so the map doesn't grow forever) and says whether one more is allowed.
+fn may_send(
+    recent_sends: &mut HashMap<String, VecDeque<Instant>>,
+    name: &str,
+    now: Instant,
+) -> bool {
+    recent_sends.retain(|_, times| {
+        while times
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= RATE_LIMIT_WINDOW)
+        {
+            times.pop_front();
+        }
+        !times.is_empty()
+    });
+    recent_sends
+        .get(name)
+        .is_none_or(|times| times.len() < RATE_LIMIT_COUNT)
+}
+
 /// Reads up to `max_lines` messages from the end of the file, returned oldest first.
-fn read_last_messages(file: &mut File, max_lines: usize) -> Result<Vec<Message>, AppError> {
+/// With `before`, only messages whose id is lower than it count.
+fn read_last_messages(
+    file: &mut File,
+    max_lines: usize,
+    before: Option<u128>,
+) -> Result<Vec<Message>, AppError> {
     if max_lines == 0 {
         return Ok(Vec::new());
     }
@@ -209,7 +262,7 @@ fn read_last_messages(file: &mut File, max_lines: usize) -> Result<Vec<Message>,
     const CHUNK_SIZE: usize = 8192;
     let mut cursor_pos = file_len;
     let mut leftover: Vec<u8> = Vec::new();
-    let mut msgs: Vec<Message> = Vec::with_capacity(max_lines);
+    let mut msgs: Vec<Message> = Vec::with_capacity(max_lines.min(1024));
 
     while cursor_pos > 0 && msgs.len() < max_lines {
         let read_len = (CHUNK_SIZE as u64).min(cursor_pos) as usize;
@@ -242,7 +295,9 @@ fn read_last_messages(file: &mut File, max_lines: usize) -> Result<Vec<Message>,
                 line.pop();
             }
 
-            if let Ok(msg) = serde_json::from_str(line.as_str()) {
+            if let Ok(msg) = serde_json::from_str::<Message>(line.as_str())
+                && before.is_none_or(|before| msg.id < before)
+            {
                 msgs.push(msg);
             }
         }
@@ -268,7 +323,8 @@ fn read_messages_after(
 
     let mut reader = BufReader::new(file);
     let mut raw_line = String::new();
-    let mut msgs: Vec<Message> = Vec::with_capacity(max_lines);
+    // `max_lines` may be usize::MAX (replay sends everything), so cap the pre-allocation.
+    let mut msgs: Vec<Message> = Vec::with_capacity(max_lines.min(1024));
 
     while msgs.len() < max_lines {
         raw_line.clear();
@@ -305,9 +361,19 @@ async fn send_message(
         .store
         .lock()
         .map_err(to_internal(AppError::SaveFailed, "failed to lock Mutex"))?;
-    let message = save_message(&mut store, name, text)?;
 
-    let _ = state.tx.send(message.clone());
+    // The check and the record happen under the same lock as the save, so two
+    // requests at the same moment can't both slip past the limit.
+    let now = Instant::now();
+    if !may_send(&mut store.recent_sends, &name, now) {
+        return Err(AppError::RateLimited);
+    }
+
+    let message = save_message(&mut store, name.clone(), text)?;
+    // Only messages that were actually saved count towards the limit.
+    store.recent_sends.entry(name).or_default().push_back(now);
+
+    let _ = state.tx.send(ServerEvent::Message(message.clone()));
 
     Ok((StatusCode::CREATED, Json(message)))
 }
@@ -325,17 +391,24 @@ async fn get_messages(
     // Each branch asks for one message more than it returns: if that extra one
     // exists, `has_more` is true. The extra message sits at a different end of
     // the list in each case.
-    let (messages, has_more) = match params.after {
-        None => {
-            // Last 50, oldest first. The extra one is the OLDEST, at the front.
-            let mut messages = read_last_messages(&mut store.file, LAST_LIMIT + 1)?;
+    let (messages, has_more) = match (params.after, params.before) {
+        (Some(_), Some(_)) => {
+            return Err(AppError::InvalidInput(
+                "use either `after` or `before`, not both".to_string(),
+            ));
+        }
+        (None, before) => {
+            // Last 50 (before N, if given), oldest first.
+            // The extra one is the OLDEST, at the front.
+            let mut messages =
+                read_last_messages(&mut store.file, LAST_LIMIT + 1, before.map(u128::from))?;
             let has_more = messages.len() > LAST_LIMIT;
             if has_more {
                 messages.remove(0);
             }
             (messages, has_more)
         }
-        Some(after) => {
+        (Some(after), None) => {
             // First 200 after `after`, oldest first. The extra one is the NEWEST, at the end.
             let mut messages =
                 read_messages_after(&mut store.file, u128::from(after), AFTER_LIMIT + 1)?;
@@ -352,33 +425,123 @@ async fn get_messages(
     Ok((StatusCode::OK, Json(response)))
 }
 
+/// Changes the online count and tells every open stream. The send happens while
+/// the lock is held, so the counts go out in the same order they change.
+fn update_online(online: &Mutex<usize>, tx: &broadcast::Sender<ServerEvent>, joined: bool) {
+    let mut count = online.lock().unwrap_or_else(PoisonError::into_inner);
+    if joined {
+        *count += 1;
+    } else {
+        *count = count.saturating_sub(1);
+    }
+    let _ = tx.send(ServerEvent::Presence(*count));
+}
+
+/// Lives exactly as long as one `/stream` connection: counts it as online when
+/// created, and as gone when dropped. Axum drops the stream (and this guard with
+/// it) when the client disconnects, so no "is the client still there?" check is needed.
+struct OnlineGuard {
+    online: Arc<Mutex<usize>>,
+    tx: broadcast::Sender<ServerEvent>,
+}
+
+impl OnlineGuard {
+    fn new(state: &AppState) -> Self {
+        update_online(&state.online, &state.tx, true);
+        Self {
+            online: state.online.clone(),
+            tx: state.tx.clone(),
+        }
+    }
+}
+
+impl Drop for OnlineGuard {
+    fn drop(&mut self) {
+        update_online(&self.online, &self.tx, false);
+    }
+}
+
+/// Turns a server event into an SSE event:
+/// - a chat message is an unnamed event with `id:` (so `onmessage` gets it)
+/// - a presence update is `event: presence` with no `id:` (it must not move Last-Event-ID)
+fn to_sse_event(event: &ServerEvent) -> Event {
+    let built = match event {
+        ServerEvent::Message(message) => Event::default()
+            .id(message.id.to_string())
+            .json_data(message),
+        ServerEvent::Presence(online) => Event::default()
+            .event("presence")
+            .json_data(serde_json::json!({ "online": online })),
+    };
+    built.unwrap_or_else(|err| {
+        eprintln!("failed to serialize event: {err}");
+        Event::default().comment("serialization failed")
+    })
+}
+
 async fn stream_messages(
     State(state): State<AppState>,
-) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
-    let rx = state.tx.subscribe();
+    headers: HeaderMap,
+    params: Result<Query<StreamParams>, QueryRejection>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
+    let Query(params) = params.map_err(|e| AppError::InvalidInput(e.body_text()))?;
 
-    let retry = futures::stream::once(async {
-        Ok(Event::default().retry(std::time::Duration::from_millis(3000)))
+    // Replay mode only: where to resume from. The browser sends the header itself
+    // on its automatic reconnects; `last_id` covers connections the page opens itself.
+    let resume_from: Option<u128> = headers
+        .get("last-event-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse().ok())
+        .or(params.last_id.map(u128::from));
+
+    // Subscribe (and, in replay mode, read what to replay) under the store lock.
+    // Messages are saved and broadcast under the same lock, so each one is either
+    // in `replayed` or arrives through `rx`: never both, never neither.
+    let (replayed, rx) = {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(to_internal(AppError::GetFailed, "failed to lock Mutex"))?;
+        let rx = state.tx.subscribe();
+        let replayed = match (params.replay, resume_from) {
+            (false, _) => Vec::new(),
+            (true, Some(after)) => read_messages_after(&mut store.file, after, usize::MAX)?,
+            (true, None) => read_last_messages(&mut store.file, LAST_LIMIT, None)?,
+        };
+        (replayed, rx)
+    };
+
+    // After subscribing, so this connection also receives its own presence update.
+    let guard = OnlineGuard::new(&state);
+
+    let retry = stream::once(async {
+        Ok::<_, Infallible>(Event::default().retry(Duration::from_millis(3000)))
     });
 
-    let live = BroadcastStream::new(rx).filter_map(|item| async move {
-        let message = item.ok()?; // skip Lagged errors
-        let event = Event::default()
-            .id(message.id.to_string())
-            .json_data(&message) // replaces the manual serde_json::to_string
-            .map_err(to_internal(
-                AppError::GetFailed,
-                "failed to serialize message",
-            ))
-            .ok()?;
-        Some(Ok(event))
-    });
+    let events = stream::iter(replayed.into_iter().map(ServerEvent::Message)).chain(
+        BroadcastStream::new(rx).filter_map(|item| async move { item.ok() }), // skip Lagged errors
+    );
 
-    // Normally the live stream never ends. With the test switch on, it ends after
-    // `n` messages: the response finishes and the browser has to reconnect.
-    let live = live.take(state.test_drop.unwrap_or(usize::MAX));
+    // Sends the events one by one. The state carries:
+    // - `events`: what's left to send
+    // - `sent`: how many chat messages went out (for the test switch)
+    // - `guard`: keeps this connection counted as online until the stream is dropped
+    // With CHAT_TEST_DROP=n the stream ends right after the n-th chat message
+    // (presence updates don't count), and the browser has to reconnect.
+    let limit = state.test_drop.unwrap_or(usize::MAX);
+    let body = stream::unfold(
+        (Box::pin(events), 0usize, guard),
+        move |(mut events, sent, guard)| async move {
+            if sent >= limit {
+                return None;
+            }
+            let event = events.next().await?;
+            let sent = sent + usize::from(matches!(event, ServerEvent::Message(_)));
+            Some((Ok(to_sse_event(&event)), (events, sent, guard)))
+        },
+    );
 
-    Sse::new(retry.chain(live)).keep_alive(KeepAlive::default())
+    Ok(Sse::new(retry.chain(body)).keep_alive(KeepAlive::default()))
 }
 
 #[tokio::main]
@@ -396,7 +559,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .create(true)
         .append(true)
         .open(path)?;
-    let (tx, _) = broadcast::channel::<Message>(64);
+    let (tx, _) = broadcast::channel::<ServerEvent>(256);
 
     let test_drop = match std::env::var("CHAT_TEST_DROP") {
         Err(_) => None,
@@ -406,15 +569,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 Some(n)
             }
             _ => {
-                eprintln!("warning: ignoring CHAT_TEST_DROP={value:?} (expected a positive number)");
+                eprintln!(
+                    "warning: ignoring CHAT_TEST_DROP={value:?} (expected a positive number)"
+                );
                 None
             }
         },
     };
 
     let state = AppState {
-        store: Arc::new(Mutex::new(Store { file, next_id })),
+        store: Arc::new(Mutex::new(Store {
+            file,
+            next_id,
+            recent_sends: HashMap::new(),
+        })),
         tx,
+        online: Arc::new(Mutex::new(0)),
         test_drop,
     };
 

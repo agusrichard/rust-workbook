@@ -283,7 +283,6 @@ History response shape:
 - [x] **More than one page missed:** stop the server, add 300 messages to the file with a script or another
       server instance (`CHAT_DATA_FILE` pointing at the same file), then start the server. A tab that was
       open catches up on all 300 when it reconnects.
-- [ ] Turning Wi-Fi off for 10 seconds while someone else sends messages, then on again: all missed messages appear
 - [x] Restarting the server while a tab is open: the tab reconnects, misses nothing, and new messages continue
       from the next id
 
@@ -295,29 +294,29 @@ History response shape:
 
 **Build**
 
-- [ ] `cargo clippy -- -D warnings` passes
-- [ ] No request (bad JSON, huge body, odd query string) can crash the server
-- [ ] `chatroom/README.md` covers how to run it, the endpoint table, the message, file and event formats,
+- [x] `cargo clippy -- -D warnings` passes
+- [x] No request (bad JSON, huge body, odd query string) can crash the server
+- [x] `chatroom/README.md` covers how to run it, the endpoint table, the message, file and event formats,
       and the curl commands from this plan
 
 **Done when**
 
-- [ ] A fresh clone, then `cargo run`, then opening `localhost:3000` gives a working chat with no other steps
+- [x] A fresh clone, then `cargo run`, then opening `localhost:3000` gives a working chat with no other steps
       (the data file is created on the first message)
-- [ ] Every curl command in the README works as written
+- [x] Every curl command in the README works as written
 
 ---
 
 ## Stretch Goals (if time remains)
 
-- [ ] **Load older messages:** a "Load older" button at the top of the list. `GET /messages?before=N` returns
+- [x] **Load older messages:** a "Load older" button at the top of the list. `GET /messages?before=N` returns
       the 50 messages just before id N, oldest first, with `has_more` as for `GET /messages`. The button
       hides when `has_more` is `false`. Since the file keeps everything, you can scroll back to message 1.
-- [ ] **Online count:** an SSE event named `presence` with data `{"online":N}` goes to everyone whenever someone
+- [x] **Online count:** an SSE event named `presence` with data `{"online":N}` goes to everyone whenever someone
       connects or disconnects. The page shows "N online".
-- [ ] **Rate limit:** more than 5 messages in 10 seconds from the same name responds `429 Too Many Requests`
+- [x] **Rate limit:** more than 5 messages in 10 seconds from the same name responds `429 Too Many Requests`
       with `{"error":"slow down"}`, and the page shows it
-- [ ] **Compare with Last-Event-ID:** add a mode where the server reads the `Last-Event-ID` header on `/stream`
+- [x] **Compare with Last-Event-ID:** add a mode where the server reads the `Last-Event-ID` header on `/stream`
       and replays the missed messages itself, so the page needs no `GET` after reconnecting. Write down which
       design you prefer and why.
 

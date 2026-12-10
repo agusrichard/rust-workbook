@@ -50,6 +50,12 @@
   header h1 { font-size: 20px; margin: 0; }
   .status { font-size: 14px; font-weight: 600; color: var(--off); }
   .status.live { color: var(--live); }
+  .online { font-size: 14px; color: var(--muted); }
+  .mode {
+    font-size: 12px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted);
+  }
+  .mode[hidden] { display: none; }
   .me { margin-left: auto; font-size: 14px; color: var(--muted); }
   .me strong { color: var(--text); }
   .link {
@@ -60,6 +66,13 @@
   /* Message list */
   #notice { margin: 0; padding: 8px 20px; color: var(--error); font-size: 14px; }
   #notice:empty { display: none; }
+  #older-bar { display: flex; justify-content: center; padding: 8px 20px 0; }
+  #older-bar[hidden] { display: none; }
+  #load-older {
+    padding: 4px 14px; font-size: 14px;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface); color: var(--text);
+  }
   #list {
     flex: 1;
     overflow-y: auto;
@@ -142,10 +155,13 @@
 <header>
   <h1>Chatroom</h1>
   <span id="status" class="status">● Connecting…</span>
+  <span id="online" class="online"></span>
+  <span id="mode" class="mode" title="Missed messages are replayed by the stream (Last-Event-ID) instead of loaded with GET" hidden>Last-Event-ID mode</span>
   <span class="me">You are <strong id="me-name"></strong><button id="change-name" class="link" type="button">change</button></span>
 </header>
 
 <p id="notice" role="alert"></p>
+<div id="older-bar" hidden><button id="load-older" type="button">Load older messages</button></div>
 <main id="list" aria-live="polite"></main>
 
 <form id="send-form" autocomplete="off">
@@ -168,7 +184,15 @@
   const NAME_KEY = "chatroom.name";
   const NAME_MAX = 20;
 
+  // Open the page as /?replay to use Last-Event-ID mode: the stream sends the
+  // recent history and replays missed messages itself, and the page never
+  // calls GET /messages to catch up. Without it, the page uses GET (the default).
+  const REPLAY_MODE = new URLSearchParams(location.search).has("replay");
+
   const statusEl = document.getElementById("status");
+  const onlineEl = document.getElementById("online");
+  const olderBar = document.getElementById("older-bar");
+  const olderBtn = document.getElementById("load-older");
   const noticeEl = document.getElementById("notice");
   const listEl = document.getElementById("list");
   const meNameEl = document.getElementById("me-name");
@@ -189,6 +213,12 @@
 
   // The highest message id in the list (0 = nothing yet).
   let lastId = 0;
+
+  // Whether older messages exist before the first one in the list.
+  let loadingOlder = false;
+  function setHasOlder(value) {
+    olderBar.hidden = !value;
+  }
 
   // ---------- Rendering ----------
 
@@ -251,7 +281,13 @@
     }
     listEl.insertBefore(renderMessage(msg), before);
 
-    if (stick) scrollToBottom();
+    // In Last-Event-ID mode there's no GET response to say whether older messages
+    // exist. Ids start at 1 and have no gaps, so "first id > 1" means they do.
+    if (REPLAY_MODE && !loadingOlder && listEl.firstElementChild.dataset.id === String(msg.id)) {
+      setHasOlder(msg.id > 1);
+    }
+
+    if (stick && !loadingOlder) scrollToBottom();
   }
 
   // ---------- History and catch-up (GET /messages) ----------
@@ -266,8 +302,36 @@
   async function loadRecent() {
     const data = await getJson("/messages");
     data.messages.forEach(addMessage);
+    setHasOlder(data.has_more);
     scrollToBottom();
   }
+
+  // "Load older messages": the 50 messages before the first one in the list.
+  async function loadOlder() {
+    const first = listEl.firstElementChild;
+    if (!first) return;
+    olderBtn.disabled = true;
+    try {
+      const data = await getJson(`/messages?before=${first.dataset.id}`);
+      // Adding messages at the top pushes everything down. Remember the scroll
+      // position and correct it afterwards, so the view stays where it was.
+      const prevHeight = listEl.scrollHeight;
+      const prevTop = listEl.scrollTop;
+      loadingOlder = true;
+      data.messages.forEach(addMessage);
+      loadingOlder = false;
+      listEl.scrollTop = prevTop + (listEl.scrollHeight - prevHeight);
+      setHasOlder(data.has_more);
+    } catch (err) {
+      console.error("loading older messages failed:", err);
+      noticeEl.textContent = "Could not load older messages.";
+    } finally {
+      loadingOlder = false;
+      olderBtn.disabled = false;
+    }
+  }
+
+  olderBtn.addEventListener("click", loadOlder);
 
   // Catch-up: every message with id > after, page by page (each page holds up to 200).
   async function loadAfter(after) {
@@ -321,11 +385,28 @@
     statusEl.classList.toggle("live", live);
   }
 
+  function setOnline(count) {
+    onlineEl.textContent = count === null ? "" : `${count} online`;
+  }
+
+  function streamUrl() {
+    if (!REPLAY_MODE) return "/stream";
+    // The browser adds the Last-Event-ID header on its own reconnects, but not
+    // to a brand-new EventSource. So when we open one ourselves, pass the id.
+    return lastId > 0 ? `/stream?replay=true&last_id=${lastId}` : "/stream?replay=true";
+  }
+
   function connect() {
-    const es = new EventSource("/stream");
+    const es = new EventSource(streamUrl());
+
+    es.addEventListener("presence", (event) => {
+      setOnline(JSON.parse(event.data).online);
+    });
 
     es.onopen = () => {
       setStatus(true);
+      // Last-Event-ID mode: the server sends the history / missed messages itself.
+      if (REPLAY_MODE) return;
       // Runs on the first connection AND after every reconnect.
       // The server is now subscribed, so anything sent from this moment arrives
       // through the stream. Everything before it is loaded with GET:
@@ -346,6 +427,7 @@
 
     es.onerror = () => {
       setStatus(false);
+      setOnline(null);
       // Normally the browser retries by itself (readyState goes back to CONNECTING).
       // If it gave up for good (CLOSED), start a new connection ourselves.
       if (es.readyState === EventSource.CLOSED) {
@@ -357,7 +439,11 @@
   // ---------- Sending (POST /messages) ----------
 
   function showSendError(message) {
+    // Showing or hiding the error changes the form's height, which changes the
+    // list's height. Stay at the bottom if we were there.
+    const stick = isNearBottom();
     sendErrorEl.textContent = message;
+    if (stick) scrollToBottom();
   }
 
   sendForm.addEventListener("submit", async (event) => {
@@ -437,6 +523,8 @@
   document.getElementById("change-name").addEventListener("click", askName);
 
   // ---------- Start ----------
+
+  document.getElementById("mode").hidden = !REPLAY_MODE;
 
   if (myName) {
     applyName(myName);
