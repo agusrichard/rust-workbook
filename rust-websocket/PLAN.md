@@ -158,16 +158,16 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 
 **Build**
 
-- [ ] A Cargo project named `spark-rush` in `rust-websocket/spark-rush/`
-- [ ] `axum` added with the `ws` feature: `axum = { version = "0.8", features = ["ws"] }`
-- [ ] The server listens on `127.0.0.1:3000` and prints `listening on http://127.0.0.1:3000` at startup
-- [ ] `GET /` returns `static/index.html`, which for now only contains a `<h1>Spark Rush</h1>` heading
+- [x] A Cargo project named `spark-rush` in `rust-websocket/spark-rush/`
+- [x] `axum` added with the `ws` feature: `axum = { version = "0.8", features = ["ws"] }`
+- [x] The server listens on `127.0.0.1:3000` and prints `listening on http://127.0.0.1:3000` at startup
+- [x] `GET /` returns `static/index.html`, which for now only contains a `<h1>Spark Rush</h1>` heading
 
 **Done when**
 
-- [ ] `cargo run` prints the listening line
-- [ ] `curl localhost:3000` returns HTML that contains `Spark Rush`
-- [ ] `cargo build` shows no warnings
+- [x] `cargo run` prints the listening line
+- [x] `curl localhost:3000` returns HTML that contains `Spark Rush`
+- [x] `cargo build` shows no warnings
 
 ---
 
