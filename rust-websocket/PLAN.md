@@ -238,25 +238,25 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 
 **Build**
 
-- [ ] **Join form:** a name input and a Join button (not a browser `prompt()`). The name is remembered across reloads.
+- [x] **Join form:** a name input and a Join button (not a browser `prompt()`). The name is remembered across reloads.
       Server errors from joining are shown next to the form.
-- [ ] **Board:** a 600×600 box with a visible border. Cursor positions are measured relative to the board's top-left corner.
-- [ ] **Sending moves:** while the mouse is over the board, the page sends `move` at most once every 50 ms (about 20
+- [x] **Board:** a 600×600 box with a visible border. Cursor positions are measured relative to the board's top-left corner.
+- [x] **Sending moves:** while the mouse is over the board, the page sends `move` at most once every 50 ms (about 20
       per second), and only when the position changed. Nothing is sent while the mouse is outside the board.
-- [ ] **Server:** a valid `move` broadcasts `cursor` with that player's id
-- [ ] **Drawing cursors:** each other player is a small dot in their colour, with their name next to it. The page doesn't
+- [x] **Server:** a valid `move` broadcasts `cursor` with that player's id
+- [x] **Drawing cursors:** each other player is a small dot in their colour, with their name next to it. The page doesn't
       draw a dot for the player's own `id`, because the real mouse pointer is already there.
-- [ ] Dots are positioned with absolutely positioned `<div>`s, and names are set with `textContent` (Rule 7)
-- [ ] Dots of players not in the latest `players` list are removed
-- [ ] **Connection indicator:** "● Connected" (green) while the socket is open, and "● Disconnected, reload to rejoin" (grey) after it closes
+- [x] Dots are positioned with absolutely positioned `<div>`s, and names are set with `textContent` (Rule 7)
+- [x] Dots of players not in the latest `players` list are removed
+- [x] **Connection indicator:** "● Connected" (green) while the socket is open, and "● Disconnected, reload to rejoin" (grey) after it closes
 
 **Done when**
 
-- [ ] Two windows side by side, joined as different names: moving the mouse in one moves a dot in the other, smoothly and with no visible lag
-- [ ] Closing one window removes its dot from the other within a second
-- [ ] DevTools → Network → `ws` → Messages shows at most about 20 `move` frames per second, and none while the mouse is outside the board
-- [ ] Joining with the name `<b>hi</b>` shows those exact characters next to the dot, not bold text
-- [ ] Stopping the server turns the indicator grey
+- [x] Two windows side by side, joined as different names: moving the mouse in one moves a dot in the other, smoothly and with no visible lag
+- [x] Closing one window removes its dot from the other within a second
+- [x] DevTools → Network → `ws` → Messages shows at most about 20 `move` frames per second, and none while the mouse is outside the board
+- [x] Joining with the name `<b>hi</b>` shows those exact characters next to the dot, not bold text
+- [x] Stopping the server turns the indicator grey
 
 ---
 

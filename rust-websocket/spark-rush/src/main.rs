@@ -47,12 +47,13 @@ enum ClientMsg {
 }
 
 /// Messages from the server to the browser.
-/// `spark`, `cursor` and `round_over` arrive in later steps.
+/// `spark` and `round_over` arrive in later steps.
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ServerMsg<'a> {
     Welcome { id: u64, color: &'static str },
     Players { players: &'a [Player] },
+    Cursor { id: u64, x: f64, y: f64 },
     Error { message: String },
 }
 
@@ -124,6 +125,16 @@ impl AppState {
         Ok((player, rx))
     }
 
+    /// Tells everyone, including the sender, where a player's cursor is.
+    fn broadcast_cursor(&self, player_id: u64, x: f64, y: f64) {
+        let msg = ServerMsg::Cursor {
+            id: player_id,
+            x,
+            y,
+        };
+        let _ = self.tx.send(msg.to_json());
+    }
+
     /// Removes a player and tells everyone else (Rule 5).
     fn leave(&self, player_id: u64) {
         let mut game = self.game.lock().expect("game lock poisoned");
@@ -173,7 +184,7 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
     let Some((player, mut rx)) = wait_for_join(&mut socket, &state).await else {
         return; // Disconnected before joining: there's nothing to clean up.
     };
-    play(&mut socket, &mut rx).await;
+    play(&mut socket, &state, player.id, &mut rx).await;
     state.leave(player.id);
 }
 
@@ -212,7 +223,12 @@ async fn wait_for_join(
 }
 
 /// Phase 2: the player is in the game. Handle their messages and forward every broadcast.
-async fn play(socket: &mut WebSocket, rx: &mut broadcast::Receiver<String>) {
+async fn play(
+    socket: &mut WebSocket,
+    state: &AppState,
+    player_id: u64,
+    rx: &mut broadcast::Receiver<String>,
+) {
     loop {
         tokio::select! {
             // Branch 1: a message from this player
@@ -222,10 +238,15 @@ async fn play(socket: &mut WebSocket, rx: &mut broadcast::Receiver<String>) {
                 };
                 let problem = match incoming {
                     Ok(ClientMsg::Join { .. }) => Some("already joined".to_string()),
-                    // Step 4 broadcasts the cursor; Step 6 checks the click against the spark.
-                    Ok(ClientMsg::Move { x, y } | ClientMsg::Click { x, y, .. }) => {
-                        check_on_board(x, y).err()
-                    }
+                    Ok(ClientMsg::Move { x, y }) => match check_on_board(x, y) {
+                        Ok(()) => {
+                            state.broadcast_cursor(player_id, x, y);
+                            None
+                        }
+                        Err(message) => Some(message),
+                    },
+                    // Step 6 checks the click against the spark.
+                    Ok(ClientMsg::Click { x, y, .. }) => check_on_board(x, y).err(),
                     Err(message) => Some(message),
                 };
                 if let Some(message) = problem

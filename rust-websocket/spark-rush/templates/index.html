@@ -4,8 +4,225 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Spark Rush</title>
+  <style>
+    /* Without this, `display: flex` on the form would beat the `hidden` attribute. */
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #16181c;
+      color: #e6e6e3;
+    }
+    header { display: flex; align-items: baseline; gap: 16px; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 28px; }
+    .status { font-size: 14px; color: #8a8f98; }
+    .status.connected { color: #6fd09d; }
+
+    #join-form { display: flex; align-items: center; gap: 8px; }
+    #join-form input {
+      font: inherit; padding: 6px 10px; border-radius: 8px;
+      border: 1px solid #30343b; background: #1d2025; color: inherit;
+    }
+    #join-form button {
+      font: inherit; padding: 6px 14px; border-radius: 8px; border: 0;
+      background: #2f6fdb; color: white; cursor: pointer;
+    }
+    #join-form button:disabled { opacity: .5; cursor: default; }
+    .error { color: #f0b062; font-size: 14px; }
+
+    .you { margin: 0 0 8px; color: #a2a7ae; font-size: 14px; }
+    .you .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+
+    /* The board is exactly 600x600 inside its border, so board pixels = CSS pixels. */
+    #board {
+      position: relative;
+      width: 600px;
+      height: 600px;
+      border: 2px solid #30343b;
+      border-radius: 8px;
+      background: #1d2025;
+      overflow: hidden;
+      cursor: crosshair;
+    }
+    .cursor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      pointer-events: none;
+      /* Smooths the ~20 updates per second into continuous movement. */
+      transition: transform 60ms linear;
+    }
+    .cursor .dot {
+      position: absolute;
+      left: -6px;
+      top: -6px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      box-shadow: 0 0 0 2px #16181c;
+    }
+    .cursor .name {
+      position: absolute;
+      left: 10px;
+      top: 4px;
+      font-size: 12px;
+      white-space: nowrap;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: rgba(22, 24, 28, .7);
+    }
+  </style>
 </head>
 <body>
-  <h1>Spark Rush</h1>
+  <header>
+    <h1>Spark Rush</h1>
+    <span id="status" class="status">● Connecting…</span>
+  </header>
+
+  <form id="join-form">
+    <input id="name" maxlength="16" placeholder="Your name" autocomplete="off" required>
+    <button id="join-button" type="submit" disabled>Join</button>
+    <span id="join-error" class="error"></span>
+  </form>
+
+  <section id="game" hidden>
+    <p class="you"><span id="you-swatch" class="swatch"></span>Playing as <strong id="you-name"></strong></p>
+    <div id="board"></div>
+  </section>
+
+  <script>
+    const BOARD_SIZE = 600;
+    const SEND_EVERY_MS = 50; // at most 20 moves per second
+    const NAME_KEY = "spark-rush-name";
+
+    const statusEl = document.getElementById("status");
+    const form = document.getElementById("join-form");
+    const nameInput = document.getElementById("name");
+    const joinButton = document.getElementById("join-button");
+    const joinError = document.getElementById("join-error");
+    const game = document.getElementById("game");
+    const board = document.getElementById("board");
+
+    let myId = null;            // set by `welcome`
+    let players = new Map();    // player id -> player, from the latest `players` list
+    const cursors = new Map();  // player id -> cursor element
+
+    nameInput.value = localStorage.getItem(NAME_KEY) ?? "";
+
+    // ---------- Connection ----------
+
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+
+    ws.addEventListener("open", () => {
+      statusEl.textContent = "● Connected";
+      statusEl.className = "status connected";
+      joinButton.disabled = false;
+    });
+
+    ws.addEventListener("close", () => {
+      statusEl.textContent = "● Disconnected, reload to rejoin";
+      statusEl.className = "status";
+      joinButton.disabled = true;
+      myId = null;
+    });
+
+    ws.addEventListener("message", (event) => {
+      const msg = JSON.parse(event.data);
+      switch (msg.type) {
+        case "welcome": onWelcome(msg); break;
+        case "players": onPlayers(msg.players); break;
+        case "cursor": onCursor(msg); break;
+        case "error": onError(msg.message); break;
+      }
+    });
+
+    function send(msg) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    }
+
+    // ---------- Joining ----------
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      joinError.textContent = "";
+      localStorage.setItem(NAME_KEY, nameInput.value.trim());
+      send({ type: "join", name: nameInput.value });
+    });
+
+    function onWelcome({ id, color }) {
+      myId = id;
+      form.hidden = true;
+      game.hidden = false;
+      document.getElementById("you-name").textContent = nameInput.value.trim();
+      document.getElementById("you-swatch").style.background = color;
+    }
+
+    function onError(message) {
+      if (myId === null) {
+        joinError.textContent = message; // shown next to the form
+      } else {
+        console.warn("server error:", message);
+      }
+    }
+
+    // ---------- Players and cursors ----------
+
+    function onPlayers(list) {
+      players = new Map(list.map((p) => [p.id, p]));
+      // Remove the dot of anyone who left.
+      for (const [id, el] of cursors) {
+        if (!players.has(id)) {
+          el.remove();
+          cursors.delete(id);
+        }
+      }
+    }
+
+    function onCursor({ id, x, y }) {
+      // Skip our own cursor (the real pointer is already there) and players who already left.
+      const player = players.get(id);
+      if (id === myId || !player) return;
+      let el = cursors.get(id);
+      if (!el) {
+        el = document.createElement("div");
+        el.className = "cursor";
+        const dot = document.createElement("span");
+        dot.className = "dot";
+        dot.style.background = player.color;
+        const name = document.createElement("span");
+        name.className = "name";
+        name.textContent = player.name; // plain text, never HTML (Rule 7)
+        el.append(dot, name);
+        board.append(el);
+        cursors.set(id, el);
+      }
+      el.style.transform = `translate(${x}px, ${y}px)`;
+    }
+
+    // ---------- Sending moves ----------
+
+    let pointer = null;   // latest position over the board, or null when outside
+    let lastSent = null;  // last position actually sent
+
+    board.addEventListener("mousemove", (event) => {
+      const rect = board.getBoundingClientRect();
+      // Measure from the inside of the border, and stay within 0..600.
+      const clamp = (v) => Math.min(BOARD_SIZE, Math.max(0, v));
+      pointer = {
+        x: clamp(Math.round(event.clientX - rect.left - board.clientLeft)),
+        y: clamp(Math.round(event.clientY - rect.top - board.clientTop)),
+      };
+    });
+    board.addEventListener("mouseleave", () => { pointer = null; });
+
+    // Send the latest position at most once per tick, and only if it changed.
+    setInterval(() => {
+      if (myId === null || pointer === null) return;
+      if (lastSent && lastSent.x === pointer.x && lastSent.y === pointer.y) return;
+      send({ type: "move", x: pointer.x, y: pointer.y });
+      lastSent = pointer;
+    }, SEND_EVERY_MS);
+  </script>
 </body>
 </html>
