@@ -177,23 +177,23 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 
 **Build**
 
-- [ ] `GET /ws` upgrades to a WebSocket and sends back every text message it receives, as `echo: <text>`
-- [ ] The connection ends cleanly when the client sends Close or disconnects
-- [ ] `websocat` is installed (`brew install websocat`)
+- [x] `GET /ws` upgrades to a WebSocket and sends back every text message it receives, as `echo: <text>`
+- [x] The connection ends cleanly when the client sends Close or disconnects
+- [x] `websocat` is installed (`brew install websocat`)
 
 **Done when**
 
-- [ ] `websocat ws://127.0.0.1:3000/ws`, then typing `hello`, prints `echo: hello`
-- [ ] `curl -i localhost:3000/ws` (a plain request with no upgrade headers) gets an error response, not a hang or a crash
-- [ ] In the browser console on `localhost:3000`:
+- [x] `websocat ws://127.0.0.1:3000/ws`, then typing `hello`, prints `echo: hello`
+- [x] `curl -i localhost:3000/ws` (a plain request with no upgrade headers) gets an error response, not a hang or a crash
+- [x] In the browser console on `localhost:3000`:
   ```js
   const ws = new WebSocket("ws://localhost:3000/ws");
   ws.onmessage = (e) => console.log(e.data);
   ws.onopen = () => ws.send("hi");
   ```
   prints `echo: hi`
-- [ ] DevTools → Network → the `ws` request shows the `101` status and, in the **Messages** tab, both frames
-- [ ] Ctrl-C in `websocat` doesn't print an error or stop the server
+- [x] DevTools → Network → the `ws` request shows the `101` status and, in the **Messages** tab, both frames
+- [x] Ctrl-C in `websocat` doesn't print an error or stop the server
 
 ---
 
