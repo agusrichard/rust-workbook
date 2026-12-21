@@ -203,32 +203,32 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 
 **Build**
 
-- [ ] `ClientMsg` and `ServerMsg` enums with `#[serde(tag = "type", rename_all = "snake_case")]` that match the Spec tables
-- [ ] Shared state in `Arc<Mutex<...>>` holding the players and the next player id, plus a `broadcast` channel for messages to everyone
-- [ ] The joining flow from the Spec: nothing is sent before `join`; then `welcome`, then `players` (no spark yet; it comes in Step 5)
-- [ ] Names are trimmed and must be 1–16 **characters** after trimming, counting characters, not bytes
-- [ ] Colours rotate through a fixed list of 8
-- [ ] Each socket is split into a reader task and a writer task, and `tokio::select!` stops both when either ends
-- [ ] When a connection ends, its player is removed and `players` is broadcast (Rule 5)
-- [ ] Every case in Rule 6 sends an `error` to that player only and keeps the connection open
-- [ ] `max_message_size` is set to 4 KiB
+- [x] `ClientMsg` and `ServerMsg` enums with `#[serde(tag = "type", rename_all = "snake_case")]` that match the Spec tables
+- [x] Shared state in `Arc<Mutex<...>>` holding the players and the next player id, plus a `broadcast` channel for messages to everyone
+- [x] The joining flow from the Spec: nothing is sent before `join`; then `welcome`, then `players` (no spark yet; it comes in Step 5)
+- [x] Names are trimmed and must be 1–16 **characters** after trimming, counting characters, not bytes
+- [x] Colours rotate through a fixed list of 8
+- [x] Each socket is split into a reader task and a writer task, and `tokio::select!` stops both when either ends
+- [x] When a connection ends, its player is removed and `players` is broadcast (Rule 5)
+- [x] Every case in Rule 6 sends an `error` to that player only and keeps the connection open
+- [x] `max_message_size` is set to 4 KiB
 
 **Done when**
 
-- [ ] In `websocat`, `{"type":"join","name":"ana"}` returns:
+- [x] In `websocat`, `{"type":"join","name":"ana"}` returns:
   ```
   {"type":"welcome","id":1,"color":"#..."}
   {"type":"players","players":[{"id":1,"name":"ana","color":"#...","score":0}]}
   ```
-- [ ] A second `websocat` joining as `budi` gets `"id":2`, and **both** terminals receive the new `players` list with two players
-- [ ] Ctrl-C in budi's terminal makes ana's terminal receive `players` with only ana
-- [ ] Each of these gets an `error` and the connection stays open:
+- [x] A second `websocat` joining as `budi` gets `"id":2`, and **both** terminals receive the new `players` list with two players
+- [x] Ctrl-C in budi's terminal makes ana's terminal receive `players` with only ana
+- [x] Each of these gets an `error` and the connection stays open:
   - `hello` (not JSON)
   - `{"type":"dance"}` (unknown type)
   - `{"type":"move","x":1,"y":1}` sent before joining
   - `{"type":"join","name":"   "}` (empty name) and a 17-character name
   - a second `join` after joining
-- [ ] Sending a 5,000-character line closes that connection, and other connections keep working
+- [x] Sending a 5,000-character line closes that connection, and other connections keep working
 
 ---
 
