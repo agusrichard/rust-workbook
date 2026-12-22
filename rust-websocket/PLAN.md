@@ -266,18 +266,18 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 
 **Build**
 
-- [ ] The server's state holds the current spark (or none) and the next spark id
-- [ ] A spark is created when the server starts, at a random position inside the board (Spec ranges) with `r = 18`
-- [ ] A new player receives the current `spark` between `welcome` and `players` (Spec joining order)
-- [ ] **Test switch:** when the server starts with the env var `SPARK_TEST=1`, every spark appears at `x = 300, y = 300`.
+- [x] The server's state holds the current spark (or none) and the next spark id
+- [x] A spark is created when the server starts, at a random position inside the board (Spec ranges) with `r = 18`
+- [x] A new player receives the current `spark` between `welcome` and `players` (Spec joining order)
+- [x] **Test switch:** when the server starts with the env var `SPARK_TEST=1`, every spark appears at `x = 300, y = 300`.
       Without the variable, positions are random.
-- [ ] The page draws the spark as a glowing circle of radius `r` at its position, and moves it when a new `spark` arrives
+- [x] The page draws the spark as a glowing circle of radius `r` at its position, and moves it when a new `spark` arrives
 
 **Done when**
 
-- [ ] Joining in `websocat` prints `welcome`, then `spark` (with `"id":1`), then `players`
+- [x] Joining in `websocat` prints `welcome`, then `spark` (with `"id":1`), then `players`
 - [ ] Two browser windows show the spark in exactly the same spot
-- [ ] Restarting the server places spark 1 somewhere else (random), but always at `300, 300` with `SPARK_TEST=1`
+- [x] Restarting the server places spark 1 somewhere else (random), but always at `300, 300` with `SPARK_TEST=1`
 
 ---
 

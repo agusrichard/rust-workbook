@@ -45,6 +45,19 @@
       overflow: hidden;
       cursor: crosshair;
     }
+    /* Positioned by its top-left corner, so the page sets left/top to (x - r, y - r). */
+    #spark {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      background: radial-gradient(circle, #fff6c2 0%, #ffd23f 45%, #ff9f1c 100%);
+      box-shadow: 0 0 12px 4px rgba(255, 210, 63, .7), 0 0 32px 12px rgba(255, 159, 28, .35);
+      animation: glow 1.2s ease-in-out infinite alternate;
+    }
+    @keyframes glow {
+      from { filter: brightness(.9); }
+      to   { filter: brightness(1.25); }
+    }
     .cursor {
       position: absolute;
       left: 0;
@@ -88,7 +101,10 @@
 
   <section id="game" hidden>
     <p class="you"><span id="you-swatch" class="swatch"></span>Playing as <strong id="you-name"></strong></p>
-    <div id="board"></div>
+    <div id="board">
+      <!-- First child, so cursors are drawn on top of it. -->
+      <div id="spark" hidden></div>
+    </div>
   </section>
 
   <script>
@@ -103,10 +119,12 @@
     const joinError = document.getElementById("join-error");
     const game = document.getElementById("game");
     const board = document.getElementById("board");
+    const sparkEl = document.getElementById("spark");
 
     let myId = null;            // set by `welcome`
     let players = new Map();    // player id -> player, from the latest `players` list
     const cursors = new Map();  // player id -> cursor element
+    let spark = null;           // the spark on the board, from the latest `spark` message
 
     nameInput.value = localStorage.getItem(NAME_KEY) ?? "";
 
@@ -131,6 +149,7 @@
       const msg = JSON.parse(event.data);
       switch (msg.type) {
         case "welcome": onWelcome(msg); break;
+        case "spark": onSpark(msg); break;
         case "players": onPlayers(msg.players); break;
         case "cursor": onCursor(msg); break;
         case "error": onError(msg.message); break;
@@ -164,6 +183,16 @@
       } else {
         console.warn("server error:", message);
       }
+    }
+
+    // ---------- Spark ----------
+
+    function onSpark({ id, x, y, r }) {
+      spark = { id, x, y, r };
+      sparkEl.style.width = sparkEl.style.height = `${2 * r}px`;
+      sparkEl.style.left = `${x - r}px`;
+      sparkEl.style.top = `${y - r}px`;
+      sparkEl.hidden = false;
     }
 
     // ---------- Players and cursors ----------

@@ -20,6 +20,8 @@ const BOARD_SIZE: f64 = 600.0;
 /// Messages larger than this close the connection (Rule 6).
 const MAX_MESSAGE_SIZE: usize = 4 * 1024;
 const MAX_NAME_CHARS: usize = 16;
+/// Every spark has this radius.
+const SPARK_RADIUS: f64 = 18.0;
 /// Player colours, handed out in order and starting over after the last one.
 const COLORS: [&str; 8] = [
     "#e4572e", "#17bebb", "#ffc914", "#76b041", "#2e86ab", "#a23b72", "#f18f01", "#6a4c93",
@@ -47,11 +49,13 @@ enum ClientMsg {
 }
 
 /// Messages from the server to the browser.
-/// `spark` and `round_over` arrive in later steps.
+/// `round_over` arrives in a later step.
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ServerMsg<'a> {
     Welcome { id: u64, color: &'static str },
+    /// Serializes as `{"type":"spark","id":..,"x":..,"y":..,"r":..}`.
+    Spark(&'a Spark),
     Players { players: &'a [Player] },
     Cursor { id: u64, x: f64, y: f64 },
     Error { message: String },
@@ -73,17 +77,67 @@ struct Player {
     score: u32,
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct Spark {
+    id: u64,
+    x: f64,
+    y: f64,
+    r: f64,
+}
+
 #[derive(Debug)]
 struct Game {
     /// Always kept sorted by score (highest first), then by id.
     players: Vec<Player>,
     next_player_id: u64,
+    /// The spark players are chasing. `None` during the break between rounds.
+    spark: Option<Spark>,
+    next_spark_id: u64,
+    /// `SPARK_TEST=1`: every spark appears at the centre of the board, for repeatable tests.
+    spark_test: bool,
+}
+
+impl Game {
+    fn new(spark_test: bool) -> Self {
+        let mut game = Game {
+            players: Vec::new(),
+            next_player_id: 1,
+            spark: None,
+            next_spark_id: 1,
+            spark_test,
+        };
+        game.new_spark();
+        game
+    }
+
+    /// Replaces the current spark with a new one, placed so the whole spark is on the board.
+    fn new_spark(&mut self) -> &Spark {
+        let r = SPARK_RADIUS;
+        let (x, y) = if self.spark_test {
+            (BOARD_SIZE / 2.0, BOARD_SIZE / 2.0)
+        } else {
+            (
+                rand::random_range(r..=BOARD_SIZE - r).round(),
+                rand::random_range(r..=BOARD_SIZE - r).round(),
+            )
+        };
+        let id = self.next_spark_id;
+        self.next_spark_id += 1;
+        self.spark.insert(Spark { id, x, y, r })
+    }
 }
 
 struct AppState {
     game: Mutex<Game>,
     /// Messages for everyone, already serialized to JSON.
     tx: broadcast::Sender<String>,
+}
+
+/// What a new player needs besides the broadcasts: who they are, and the current spark.
+struct Joined {
+    player: Player,
+    spark: Option<Spark>,
+    rx: broadcast::Receiver<String>,
 }
 
 impl AppState {
@@ -98,9 +152,10 @@ impl AppState {
     }
 
     /// Adds a player and subscribes them to broadcasts.
-    /// Subscribing happens under the same lock as adding the player, so the new player
-    /// receives the `players` message that includes them, and nothing after it is missed.
-    fn join(&self, name: &str) -> Result<(Player, broadcast::Receiver<String>), String> {
+    /// Subscribing and copying the spark happen under the same lock as adding the player,
+    /// so the new player receives the `players` message that includes them, and nothing
+    /// after it is missed: any later spark change is broadcast after that `players`.
+    fn join(&self, name: &str) -> Result<Joined, String> {
         let name = name.trim();
         let chars = name.chars().count();
         if chars == 0 || chars > MAX_NAME_CHARS {
@@ -121,8 +176,9 @@ impl AppState {
             .sort_by(|a, b| b.score.cmp(&a.score).then(a.id.cmp(&b.id)));
 
         let rx = self.tx.subscribe();
+        let spark = game.spark.clone();
         self.broadcast_players(&game);
-        Ok((player, rx))
+        Ok(Joined { player, spark, rx })
     }
 
     /// Tells everyone, including the sender, where a player's cursor is.
@@ -152,12 +208,10 @@ async fn index() -> Html<&'static str> {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let host = "127.0.0.1:3000";
+    let spark_test = std::env::var("SPARK_TEST").is_ok_and(|v| v == "1");
     let (tx, _rx) = broadcast::channel(100);
     let app_state = Arc::new(AppState {
-        game: Mutex::new(Game {
-            players: Vec::new(),
-            next_player_id: 1,
-        }),
+        game: Mutex::new(Game::new(spark_test)),
         tx,
     });
     let app = Router::new()
@@ -168,6 +222,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let listener = tokio::net::TcpListener::bind(host).await?;
 
     println!("listening on http://{host}");
+    if spark_test {
+        println!("SPARK_TEST=1: every spark appears at 300, 300");
+    }
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -190,6 +247,9 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
 
 /// Phase 1: the connection is not a player yet. It receives nothing except
 /// errors until it sends a valid `join`.
+///
+/// On success the new player has been sent `welcome` and the current `spark`;
+/// the `players` message that includes them is waiting in their broadcast receiver.
 async fn wait_for_join(
     socket: &mut WebSocket,
     state: &AppState,
@@ -197,12 +257,16 @@ async fn wait_for_join(
     loop {
         let reply = match next_client_msg(socket).await? {
             Ok(ClientMsg::Join { name }) => match state.join(&name) {
-                Ok((player, rx)) => {
+                Ok(Joined { player, spark, rx }) => {
                     let welcome = ServerMsg::Welcome {
                         id: player.id,
                         color: player.color,
                     };
-                    if !send(socket, &welcome).await {
+                    let mut sent = send(socket, &welcome).await;
+                    if let Some(spark) = &spark {
+                        sent = sent && send(socket, &ServerMsg::Spark(spark)).await;
+                    }
+                    if !sent {
                         // Gone right after joining: the player was added, so remove them.
                         state.leave(player.id);
                         return None;
