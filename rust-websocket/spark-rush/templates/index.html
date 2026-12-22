@@ -32,11 +32,15 @@
     .error { color: #f0b062; font-size: 14px; }
 
     .you { margin: 0 0 8px; color: #a2a7ae; font-size: 14px; }
-    .you .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+    .you .swatch { margin-right: 6px; }
+
+    .game-row { display: flex; align-items: flex-start; gap: 24px; }
 
     /* The board is exactly 600x600 inside its border, so board pixels = CSS pixels. */
     #board {
       position: relative;
+      flex: none;
       width: 600px;
       height: 600px;
       border: 2px solid #30343b;
@@ -44,20 +48,56 @@
       background: #1d2025;
       overflow: hidden;
       cursor: crosshair;
+      user-select: none;
     }
-    /* Positioned by its top-left corner, so the page sets left/top to (x - r, y - r). */
-    #spark {
+
+    /* Sparks are centred on (left, top); the page only changes their width and height. */
+    .spark {
       position: absolute;
+      transform: translate(-50%, -50%);
       border-radius: 50%;
       pointer-events: none;
+    }
+    #spark {
       background: radial-gradient(circle, #fff6c2 0%, #ffd23f 45%, #ff9f1c 100%);
       box-shadow: 0 0 12px 4px rgba(255, 210, 63, .7), 0 0 32px 12px rgba(255, 159, 28, .35);
       animation: glow 1.2s ease-in-out infinite alternate;
+    }
+    #bonus {
+      background: radial-gradient(circle, #ffffff 0%, #7df9ff 45%, #3a86ff 100%);
+      box-shadow: 0 0 10px 4px rgba(125, 249, 255, .8), 0 0 26px 10px rgba(58, 134, 255, .4);
+      animation: glow .3s ease-in-out infinite alternate;
+    }
+    #bonus::after {
+      content: "+3";
+      position: absolute;
+      left: 50%;
+      bottom: 100%;
+      transform: translate(-50%, -4px);
+      font-size: 12px;
+      font-weight: 700;
+      color: #7df9ff;
     }
     @keyframes glow {
       from { filter: brightness(.9); }
       to   { filter: brightness(1.25); }
     }
+
+    #banner {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+      font-weight: 700;
+      background: rgba(22, 24, 28, .6);
+      pointer-events: none;
+      text-align: center;
+      padding: 0 24px;
+      overflow-wrap: anywhere;
+    }
+
     .cursor {
       position: absolute;
       left: 0;
@@ -85,6 +125,21 @@
       border-radius: 4px;
       background: rgba(22, 24, 28, .7);
     }
+
+    aside { width: 220px; }
+    aside h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: #a2a7ae; text-transform: uppercase; letter-spacing: .05em; }
+    #scoreboard { list-style: none; margin: 0; padding: 0; }
+    #scoreboard li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 8px;
+    }
+    #scoreboard li.me { background: #262a31; font-weight: 600; }
+    #scoreboard .player-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #scoreboard .score { font-variant-numeric: tabular-nums; }
+    .hint { font-size: 13px; color: #8a8f98; margin-top: 16px; }
   </style>
 </head>
 <body>
@@ -101,9 +156,18 @@
 
   <section id="game" hidden>
     <p class="you"><span id="you-swatch" class="swatch"></span>Playing as <strong id="you-name"></strong></p>
-    <div id="board">
-      <!-- First child, so cursors are drawn on top of it. -->
-      <div id="spark" hidden></div>
+    <div class="game-row">
+      <div id="board">
+        <!-- Before the cursors, so cursors are drawn on top. -->
+        <div id="spark" class="spark" hidden></div>
+        <div id="bonus" class="spark" hidden></div>
+        <div id="banner" hidden></div>
+      </div>
+      <aside>
+        <h2>Scores</h2>
+        <ol id="scoreboard"></ol>
+        <p class="hint">Click the spark first. First to 10 wins the round. Blue sparks are worth 3 and vanish fast.</p>
+      </aside>
     </div>
   </section>
 
@@ -111,6 +175,7 @@
     const BOARD_SIZE = 600;
     const SEND_EVERY_MS = 50; // at most 20 moves per second
     const NAME_KEY = "spark-rush-name";
+    const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 10000];
 
     const statusEl = document.getElementById("status");
     const form = document.getElementById("join-form");
@@ -120,41 +185,60 @@
     const game = document.getElementById("game");
     const board = document.getElementById("board");
     const sparkEl = document.getElementById("spark");
+    const bonusEl = document.getElementById("bonus");
+    const banner = document.getElementById("banner");
+    const scoreboard = document.getElementById("scoreboard");
 
-    let myId = null;            // set by `welcome`
+    let ws = null;
+    let reconnectAttempts = 0;
+    let myName = null;          // the name we play as; set when joining, kept to rejoin after a drop
+    let myId = null;            // set by `welcome`, cleared when the connection drops
     let players = new Map();    // player id -> player, from the latest `players` list
     const cursors = new Map();  // player id -> cursor element
-    let spark = null;           // the spark on the board, from the latest `spark` message
+    let spark = null;           // the main spark on the board, or null during the break
+    let bonus = null;           // the bonus spark on the board, or null
 
     nameInput.value = localStorage.getItem(NAME_KEY) ?? "";
 
     // ---------- Connection ----------
 
-    const ws = new WebSocket(`ws://${location.host}/ws`);
+    function connect() {
+      ws = new WebSocket(`ws://${location.host}/ws`);
 
-    ws.addEventListener("open", () => {
-      statusEl.textContent = "● Connected";
-      statusEl.className = "status connected";
-      joinButton.disabled = false;
-    });
+      ws.addEventListener("open", () => {
+        reconnectAttempts = 0;
+        statusEl.textContent = "● Connected";
+        statusEl.className = "status connected";
+        joinButton.disabled = false;
+        // Dropped while playing: join again with the same name, as a new player.
+        if (myName !== null) send({ type: "join", name: myName });
+      });
 
-    ws.addEventListener("close", () => {
-      statusEl.textContent = "● Disconnected, reload to rejoin";
-      statusEl.className = "status";
-      joinButton.disabled = true;
-      myId = null;
-    });
+      ws.addEventListener("close", () => {
+        myId = null;
+        joinButton.disabled = true;
+        clearBoard();
+        const delay = RECONNECT_DELAYS_MS[Math.min(reconnectAttempts, RECONNECT_DELAYS_MS.length - 1)];
+        reconnectAttempts += 1;
+        statusEl.textContent = `● Disconnected, reconnecting in ${delay / 1000}s…`;
+        statusEl.className = "status";
+        setTimeout(connect, delay);
+      });
 
-    ws.addEventListener("message", (event) => {
-      const msg = JSON.parse(event.data);
-      switch (msg.type) {
-        case "welcome": onWelcome(msg); break;
-        case "spark": onSpark(msg); break;
-        case "players": onPlayers(msg.players); break;
-        case "cursor": onCursor(msg); break;
-        case "error": onError(msg.message); break;
-      }
-    });
+      ws.addEventListener("message", (event) => {
+        const msg = JSON.parse(event.data);
+        switch (msg.type) {
+          case "welcome": onWelcome(msg); break;
+          case "spark": onSpark(msg); break;
+          case "bonus": onBonus(msg); break;
+          case "bonus_gone": onBonusGone(msg); break;
+          case "players": onPlayers(msg.players); break;
+          case "cursor": onCursor(msg); break;
+          case "round_over": onRoundOver(msg); break;
+          case "error": onError(msg.message); break;
+        }
+      });
+    }
 
     function send(msg) {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -165,37 +249,78 @@
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       joinError.textContent = "";
-      localStorage.setItem(NAME_KEY, nameInput.value.trim());
-      send({ type: "join", name: nameInput.value });
+      myName = nameInput.value.trim();
+      localStorage.setItem(NAME_KEY, myName);
+      send({ type: "join", name: myName });
     });
 
     function onWelcome({ id, color }) {
       myId = id;
       form.hidden = true;
       game.hidden = false;
-      document.getElementById("you-name").textContent = nameInput.value.trim();
+      document.getElementById("you-name").textContent = myName;
       document.getElementById("you-swatch").style.background = color;
     }
 
     function onError(message) {
       if (myId === null) {
-        joinError.textContent = message; // shown next to the form
+        // Joining failed (bad name, game full): back to the form, and stop rejoining.
+        myName = null;
+        form.hidden = false;
+        game.hidden = true;
+        joinError.textContent = message;
       } else {
         console.warn("server error:", message);
       }
     }
 
-    // ---------- Spark ----------
+    // ---------- Sparks and rounds ----------
 
-    function onSpark({ id, x, y, r }) {
-      spark = { id, x, y, r };
-      sparkEl.style.width = sparkEl.style.height = `${2 * r}px`;
-      sparkEl.style.left = `${x - r}px`;
-      sparkEl.style.top = `${y - r}px`;
-      sparkEl.hidden = false;
+    function placeSpark(el, x, y) {
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      el.hidden = false;
     }
 
-    // ---------- Players and cursors ----------
+    function setSize(el, r) {
+      el.style.width = el.style.height = `${2 * r}px`;
+    }
+
+    function onSpark({ id, x, y, r, r_min, shrink_ms }) {
+      spark = { id, x, y };
+      banner.hidden = true;
+      // Jump to the current size, then shrink to r_min in a straight line,
+      // the same way the server computes the radius.
+      sparkEl.style.transition = "none";
+      setSize(sparkEl, r);
+      placeSpark(sparkEl, x, y);
+      sparkEl.offsetWidth; // apply the size above before starting the transition
+      sparkEl.style.transition = `width ${shrink_ms}ms linear, height ${shrink_ms}ms linear`;
+      setSize(sparkEl, r_min);
+    }
+
+    function onBonus({ id, x, y, r }) {
+      bonus = { id, x, y, r };
+      setSize(bonusEl, r);
+      placeSpark(bonusEl, x, y);
+    }
+
+    function onBonusGone({ id }) {
+      if (bonus?.id !== id) return;
+      bonus = null;
+      bonusEl.hidden = true;
+    }
+
+    function onRoundOver({ winner }) {
+      spark = null;
+      bonus = null;
+      sparkEl.hidden = true;
+      bonusEl.hidden = true;
+      banner.textContent = `${winner.name} wins!`; // plain text, never HTML (Rule 7)
+      banner.hidden = false;
+    }
+
+    // ---------- Players, scores and cursors ----------
 
     function onPlayers(list) {
       players = new Map(list.map((p) => [p.id, p]));
@@ -206,6 +331,25 @@
           cursors.delete(id);
         }
       }
+      renderScoreboard(list);
+    }
+
+    function renderScoreboard(list) {
+      scoreboard.replaceChildren(...list.map((p) => {
+        const li = document.createElement("li");
+        li.classList.toggle("me", p.id === myId);
+        const swatch = document.createElement("span");
+        swatch.className = "swatch";
+        swatch.style.background = p.color;
+        const name = document.createElement("span");
+        name.className = "player-name";
+        name.textContent = p.name; // plain text, never HTML (Rule 7)
+        const score = document.createElement("span");
+        score.className = "score";
+        score.textContent = p.score;
+        li.append(swatch, name, score);
+        return li;
+      }));
     }
 
     function onCursor({ id, x, y }) {
@@ -229,20 +373,35 @@
       el.style.transform = `translate(${x}px, ${y}px)`;
     }
 
-    // ---------- Sending moves ----------
+    /** Forgets everything the old connection told us. A new connection starts from scratch. */
+    function clearBoard() {
+      for (const el of cursors.values()) el.remove();
+      cursors.clear();
+      players = new Map();
+      spark = null;
+      bonus = null;
+      sparkEl.hidden = true;
+      bonusEl.hidden = true;
+      banner.hidden = true;
+      scoreboard.replaceChildren();
+    }
+
+    // ---------- Pointer: moves and clicks ----------
+
+    /** The pointer's position in board pixels, measured inside the border, within 0..600. */
+    function boardPosition(event) {
+      const rect = board.getBoundingClientRect();
+      const clamp = (v) => Math.min(BOARD_SIZE, Math.max(0, v));
+      return {
+        x: clamp(Math.round(event.clientX - rect.left - board.clientLeft)),
+        y: clamp(Math.round(event.clientY - rect.top - board.clientTop)),
+      };
+    }
 
     let pointer = null;   // latest position over the board, or null when outside
     let lastSent = null;  // last position actually sent
 
-    board.addEventListener("mousemove", (event) => {
-      const rect = board.getBoundingClientRect();
-      // Measure from the inside of the border, and stay within 0..600.
-      const clamp = (v) => Math.min(BOARD_SIZE, Math.max(0, v));
-      pointer = {
-        x: clamp(Math.round(event.clientX - rect.left - board.clientLeft)),
-        y: clamp(Math.round(event.clientY - rect.top - board.clientTop)),
-      };
-    });
+    board.addEventListener("mousemove", (event) => { pointer = boardPosition(event); });
     board.addEventListener("mouseleave", () => { pointer = null; });
 
     // Send the latest position at most once per tick, and only if it changed.
@@ -252,6 +411,20 @@
       send({ type: "move", x: pointer.x, y: pointer.y });
       lastSent = pointer;
     }, SEND_EVERY_MS);
+
+    // `pointerdown` rather than `click`: it fires as soon as the button goes down.
+    board.addEventListener("pointerdown", (event) => {
+      if (myId === null || event.button !== 0) return;
+      const { x, y } = boardPosition(event);
+      // Aim at the bonus spark if the click is on it, otherwise at the main spark.
+      // The server checks the hit either way; the page only says which one it meant.
+      const onBonus = bonus && Math.hypot(x - bonus.x, y - bonus.y) <= bonus.r;
+      const target = onBonus ? bonus : spark;
+      if (!target) return; // the break: nothing to aim at
+      send({ type: "click", x, y, spark: target.id });
+    });
+
+    connect();
   </script>
 </body>
 </html>

@@ -276,7 +276,7 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 **Done when**
 
 - [x] Joining in `websocat` prints `welcome`, then `spark` (with `"id":1`), then `players`
-- [ ] Two browser windows show the spark in exactly the same spot
+- [x] Two browser windows show the spark in exactly the same spot
 - [x] Restarting the server places spark 1 somewhere else (random), but always at `300, 300` with `SPARK_TEST=1`
 
 ---
@@ -287,18 +287,18 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 
 **Build**
 
-- [ ] The page sends `click` with the board position and the id of the spark it is showing
-- [ ] The server checks the Scoring rules from the Spec. A hit adds 1 to the score, broadcasts `players`, and broadcasts a new spark.
-- [ ] The check and the update happen **while holding the state lock**, so two clicks on the same spark can't both score (Rule 2)
-- [ ] A click with an old spark id, or outside the radius, does nothing and sends no reply (Rule 3)
-- [ ] **Scoreboard:** a list next to the board with each player's colour, name and score, in the order of the `players`
+- [x] The page sends `click` with the board position and the id of the spark it is showing
+- [x] The server checks the Scoring rules from the Spec. A hit adds 1 to the score, broadcasts `players`, and broadcasts a new spark.
+- [x] The check and the update happen **while holding the state lock**, so two clicks on the same spark can't both score (Rule 2)
+- [x] A click with an old spark id, or outside the radius, does nothing and sends no reply (Rule 3)
+- [x] **Scoreboard:** a list next to the board with each player's colour, name and score, in the order of the `players`
       message. The current player's row is highlighted.
 
 **Done when**
 
-- [ ] Clicking the spark in one window moves it in both windows and adds a point to the right player in both scoreboards
-- [ ] Clicking next to the spark, but outside it, changes nothing
-- [ ] **Race test:** with `SPARK_TEST=1 cargo run`, two clients click spark 1 at the same moment:
+- [x] Clicking the spark in one window moves it in both windows and adds a point to the right player in both scoreboards
+- [x] Clicking next to the spark, but outside it, changes nothing
+- [x] **Race test:** with `SPARK_TEST=1 cargo run`, two clients click spark 1 at the same moment:
   ```bash
   for name in ana budi; do
     (printf '{"type":"join","name":"%s"}\n{"type":"click","x":300,"y":300,"spark":1}\n' "$name"; sleep 1) \
@@ -307,7 +307,7 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
   ```
   Exactly **one** player ends with `"score":1` and the other with `"score":0`. Run it 10 times (restarting the server
   each time): it never gives both a point.
-- [ ] In `websocat`, `{"type":"click","x":300,"y":300,"spark":999}` gets no reply and changes no score
+- [x] In `websocat`, `{"type":"click","x":300,"y":300,"spark":999}` gets no reply and changes no score
 
 ---
 
@@ -317,20 +317,20 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 
 **Build**
 
-- [ ] When a score reaches 10, the server broadcasts `round_over`, removes the spark, and starts a 3-second break
-- [ ] During the break, every click misses
-- [ ] After the break, all scores reset to 0, `players` is broadcast, then a new `spark` is broadcast
-- [ ] The break runs in its own task (e.g. `tokio::spawn` with `tokio::time::sleep`), so the server keeps handling
+- [x] When a score reaches 10, the server broadcasts `round_over`, removes the spark, and starts a 3-second break
+- [x] During the break, every click misses
+- [x] After the break, all scores reset to 0, `players` is broadcast, then a new `spark` is broadcast
+- [x] The break runs in its own task (e.g. `tokio::spawn` with `tokio::time::sleep`), so the server keeps handling
       moves and joins during it
-- [ ] A player who joins during the break gets `welcome` and `players` but no `spark`, then gets the new spark when the round starts
-- [ ] The page shows "ana wins!" over the board during the break, then hides it when the new spark arrives
+- [x] A player who joins during the break gets `welcome` and `players` but no `spark`, then gets the new spark when the round starts
+- [x] The page shows "ana wins!" over the board during the break, then hides it when the new spark arrives
 
 **Done when**
 
-- [ ] Playing to 10 in one window shows the winner banner in both windows, and both scoreboards reset after about 3 seconds
-- [ ] Cursors keep moving in the other window during the break
-- [ ] A third window opened during the break shows no spark until the new round, then plays normally
-- [ ] The winner closing their tab during the break doesn't stop the next round from starting
+- [x] Playing to 10 in one window shows the winner banner in both windows, and both scoreboards reset after about 3 seconds
+- [x] Cursors keep moving in the other window during the break
+- [x] A third window opened during the break shows no spark until the new round, then plays normally
+- [x] The winner closing their tab during the break doesn't stop the next round from starting
 
 ---
 
@@ -340,37 +340,37 @@ A click that doesn't score does nothing and sends no reply. Missing is normal, n
 
 **Build**
 
-- [ ] `cargo clippy -- -D warnings` passes
-- [ ] No message (bad JSON, huge frame, odd numbers like `1e309` or `-0`) can crash the server or affect other players
-- [ ] `spark-rush/README.md` covers how to run it, the message tables from the Spec, the `SPARK_TEST` switch,
+- [x] `cargo clippy -- -D warnings` passes
+- [x] No message (bad JSON, huge frame, odd numbers like `1e309` or `-0`) can crash the server or affect other players
+- [x] `spark-rush/README.md` covers how to run it, the message tables from the Spec, the `SPARK_TEST` switch,
       and the `websocat` commands from this plan
 
 **Done when**
 
-- [ ] A fresh clone, then `cargo run`, then opening `localhost:3000` in two windows gives a playable game with no other steps
-- [ ] Every command in the README works as written
+- [x] A fresh clone, then `cargo run`, then opening `localhost:3000` in two windows gives a playable game with no other steps
+- [x] Every command in the README works as written
 
 ---
 
 ## Stretch Goals (if time remains)
 
-- [ ] **Shrinking spark:** each spark starts with `r = 30` and shrinks to `r = 10` over 5 seconds. The server
+- [x] **Shrinking spark:** each spark starts with `r = 30` and shrinks to `r = 10` over 5 seconds. The server
       computes the radius from its own clock when a click arrives; the page animates the shrink. Think about why
       the server, not the browser, must decide the radius.
-- [ ] **Bonus spark:** sometimes a second, smaller spark appears that is worth 3 points and disappears after 2 seconds
-- [ ] **Heartbeat:** the server sends a Ping every 20 seconds and removes players who haven't sent anything in 45 seconds.
+- [x] **Bonus spark:** sometimes a second, smaller spark appears that is worth 3 points and disappears after 2 seconds
+- [x] **Heartbeat:** the server sends a Ping every 20 seconds and removes players who haven't sent anything in 45 seconds.
       Test it by freezing a `websocat` process with `kill -STOP <pid>` (it stops answering) and watching the player disappear.
-- [ ] **Full game:** at most 8 players. A 9th `join` gets `{"type":"error","message":"game is full"}`, followed by a Close
+- [x] **Full game:** at most 8 players. A 9th `join` gets `{"type":"error","message":"game is full"}`, followed by a Close
       frame with code `1008`. The page shows the message.
-- [ ] **Auto-rejoin:** when the connection drops, the page reconnects with backoff (1 s, 2 s, 4 s, up to 10 s) and joins
+- [x] **Auto-rejoin:** when the connection drops, the page reconnects with backoff (1 s, 2 s, 4 s, up to 10 s) and joins
       again with the same name, as a new player
-- [ ] **Server-side move limit:** the server ignores `move` messages that arrive less than 40 ms after that player's previous one,
+- [x] **Server-side move limit:** the server ignores `move` messages that arrive less than 40 ms after that player's previous one,
       so a modified page can't flood everyone else
 
 ## Definition of Done
 
-- [ ] All 8 steps checked
-- [ ] All seven Rules in the Spec hold
+- [x] All 8 steps checked
+- [x] All seven Rules in the Spec hold
 - [ ] You can answer these without notes:
   - Why does the browser send "I clicked here" instead of "I scored a point"? What could a player do if the server trusted the browser?
   - Two players click the same spark within the same millisecond. Walk through what the server does. What makes sure only one of them scores?
