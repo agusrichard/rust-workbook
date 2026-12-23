@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebSocket: A Reading Guide</title>
+<style>
+  :root {
+    --bg: #fbfaf7;
+    --surface: #ffffff;
+    --text: #23262b;
+    --muted: #5d636d;
+    --border: #e4e1da;
+    --accent: #2f6fdb;
+    --accent-soft: #e9f0fc;
+    --tip: #1f7a4d;
+    --tip-soft: #e8f5ee;
+    --warn: #a35a00;
+    --warn-soft: #fdf2e2;
+    --code-bg: #f3f1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16181c; --surface: #1d2025; --text: #e6e6e3; --muted: #a2a7ae;
+      --border: #30343b; --accent: #7aa7f5; --accent-soft: #1f2a3d;
+      --tip: #6fd09d; --tip-soft: #1b2e25; --warn: #f0b062; --warn-soft: #33281a;
+      --code-bg: #24272d;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #16181c; --surface: #1d2025; --text: #e6e6e3; --muted: #a2a7ae;
+    --border: #30343b; --accent: #7aa7f5; --accent-soft: #1f2a3d;
+    --tip: #6fd09d; --tip-soft: #1b2e25; --warn: #f0b062; --warn-soft: #33281a;
+    --code-bg: #24272d;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 17px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 16px 96px; }
+
+  header { margin-bottom: 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 8px 0 12px; }
+  .lede { font-size: 19px; color: var(--muted); margin: 0; }
+
+  h2 {
+    font-size: 26px; line-height: 1.3; margin: 64px 0 12px;
+    padding-top: 16px; border-top: 1px solid var(--border);
+  }
+  h2 .num { color: var(--accent); margin-right: 8px; }
+  h3 { font-size: 19px; margin: 32px 0 8px; }
+  p { margin: 0 0 16px; }
+  ul, ol { padding-left: 24px; margin: 0 0 16px; }
+  li { margin-bottom: 6px; }
+  a { color: var(--accent); }
+  strong { font-weight: 650; }
+
+  nav.toc {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px 24px;
+  }
+  nav.toc h4 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  nav.toc ol { columns: 2; column-gap: 32px; margin: 0; padding-left: 20px; }
+  nav.toc li { margin-bottom: 4px; break-inside: avoid; }
+  nav.toc a { text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  @media (max-width: 560px) { nav.toc ol { columns: 1; } h1 { font-size: 32px; } }
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .88em; background: var(--code-bg); padding: 2px 6px; border-radius: 4px;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 18px; overflow-x: auto; margin: 0 0 20px; line-height: 1.55;
+  }
+  pre code { background: none; padding: 0; font-size: 14px; }
+  .c { color: var(--muted); }
+  .file { font-size: 13px; color: var(--muted); margin: 0 0 4px; font-family: ui-monospace, Menlo, monospace; }
+
+  .callout {
+    border-radius: 10px; padding: 14px 18px; margin: 20px 0;
+    background: var(--accent-soft); border-left: 4px solid var(--accent);
+  }
+  .callout.tip { background: var(--tip-soft); border-color: var(--tip); }
+  .callout.warn { background: var(--warn-soft); border-color: var(--warn); }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .callout .label { font-weight: 700; display: block; margin-bottom: 4px; }
+
+  .table-wrap { overflow-x: auto; margin: 0 0 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--surface); }
+  th, td { text-align: left; padding: 10px 12px; border: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--code-bg); font-weight: 650; }
+  td code { white-space: nowrap; }
+
+  /* Figures */
+  figure { margin: 24px 0; }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { color: var(--muted); font-size: 14px; text-align: center; margin-top: 8px; }
+  svg .box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+  svg .dash { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .hl { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+  svg .zone { fill: var(--code-bg); stroke: var(--border); stroke-width: 1; }
+  svg .t { fill: var(--text); font: 14px -apple-system, "Segoe UI", sans-serif; }
+  svg .tm { fill: var(--muted); font: 12px -apple-system, "Segoe UI", sans-serif; }
+  svg .tb { fill: var(--text); font: 600 14px -apple-system, "Segoe UI", sans-serif; }
+  svg .mono { fill: var(--muted); font: 12px ui-monospace, Menlo, monospace; }
+  svg .line { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+  svg .arrowhead { fill: var(--muted); }
+
+  /* Sequence diagram */
+  .seq { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin: 0 0 20px; }
+  .seq .lanes { display: flex; justify-content: space-between; font-weight: 650; font-size: 15px; margin-bottom: 10px; }
+  .seq .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 14px; }
+  .seq .row .arrow { flex: 1; height: 2px; background: var(--accent); position: relative; }
+  .seq .row.right .arrow::after, .seq .row.left .arrow::before {
+    content: ""; position: absolute; top: -5px; border: 6px solid transparent;
+  }
+  .seq .row.right .arrow::after { right: -2px; border-left-color: var(--accent); }
+  .seq .row.left .arrow::before { left: -2px; border-right-color: var(--accent); }
+  .seq .row.left .arrow { background: var(--tip); }
+  .seq .row.left .arrow::before { border-right-color: var(--tip); }
+  .seq .row .lbl { flex: 0 0 auto; max-width: 55%; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  .seq .gap { text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }
+
+  /* Playgrounds */
+  .play { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin: 0 0 20px; font-size: 15px; }
+  .play .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-bottom: 12px; }
+  .play label { color: var(--muted); font-size: 14px; }
+  .play input[type="text"], .play select {
+    font: 14px ui-monospace, Menlo, monospace; color: var(--text);
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+  }
+  .play input.wide { width: 100%; }
+  .play .result { font: 14px/1.6 ui-monospace, Menlo, monospace; word-break: break-all; }
+  .bytes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+  .byte-group { border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; background: var(--code-bg); }
+  .byte-group .name { display: block; font: 11px -apple-system, "Segoe UI", sans-serif; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .byte-group .hex { font: 13px ui-monospace, Menlo, monospace; }
+  .byte-group.hdr { border-color: var(--accent); }
+  .byte-group.key { border-color: var(--warn); }
+  .byte-group.pay { border-color: var(--tip); }
+  .play .muted { color: var(--muted); }
+
+  dl { margin: 0 0 16px; }
+  dt { font-weight: 650; margin-top: 12px; }
+  dd { margin: 2px 0 0 0; color: var(--muted); }
+
+  footer { margin-top: 64px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--border); padding-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">rust-websocket · reading guide</div>
+  <h1>WebSocket, explained simply</h1>
+  <p class="lede">What WebSocket is, how the handshake and frames look on the wire, how the browser talks to it, and how to serve it from Rust with Axum. Read it top to bottom in about 30 minutes.</p>
+</header>
+
+<nav class="toc">
+  <h4>Contents</h4>
+  <ol>
+    <li><a href="#idea">The big idea</a></li>
+    <li><a href="#when">WebSocket vs. the alternatives</a></li>
+    <li><a href="#how">How one connection works</a></li>
+    <li><a href="#handshake">The handshake</a></li>
+    <li><a href="#frames">Frames: the wire format</a></li>
+    <li><a href="#control">Messages, pings and closing</a></li>
+    <li><a href="#client">The client: the browser API</a></li>
+    <li><a href="#rust">The server: Rust + Axum</a></li>
+    <li><a href="#broadcast">Talking to many clients</a></li>
+    <li><a href="#security">Security</a></li>
+    <li><a href="#gotchas">Gotchas</a></li>
+    <li><a href="#cheat">Cheat sheet</a></li>
+    <li><a href="#next">What to build next</a></li>
+    <li><a href="#glossary">Glossary</a></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<h2 id="idea"><span class="num">1</span>The big idea</h2>
+<p>A normal HTTP request is a question and one answer. The browser asks, the server replies, and that exchange is over. The server can never speak first.</p>
+<p>A <strong>WebSocket</strong> starts as an HTTP request, then <strong>turns the connection into a two-way pipe</strong>. After that, either side can send a message at any moment, for as long as the connection stays open.</p>
+<div class="callout">
+  <span class="label">Analogy</span>
+  <p>HTTP is like sending letters: every message needs an envelope, an address and a reply. SSE is like a radio broadcast: the station talks, you listen. A WebSocket is a <strong>phone call</strong>: you dial once, then both people talk whenever they want.</p>
+</div>
+<p>Three facts cover most of what WebSocket is:</p>
+<ul>
+  <li><strong>Both directions.</strong> Client and server send messages on the same connection, independently of each other.</li>
+  <li><strong>Its own protocol.</strong> It begins with an HTTP <em>upgrade</em> handshake. After that, the bytes are WebSocket <em>frames</em>, not HTTP.</li>
+  <li><strong>Cheap messages.</strong> Each message carries only 2 to 14 bytes of framing, instead of hundreds of bytes of HTTP headers. Messages can be text or binary.</li>
+</ul>
+<p>Typical uses: chat, multiplayer games, collaborative editors, trading screens, and any feature where the client sends often too, not only the server.</p>
+<p>The standard is <a href="https://datatracker.ietf.org/doc/html/rfc6455">RFC 6455</a> (2011). Every modern browser supports it.</p>
+
+<!-- 2 -->
+<h2 id="when"><span class="num">2</span>WebSocket vs. the alternatives</h2>
+<p>You already know SSE from <code>rust-sse</code>. Here is how WebSocket fits next to it and the other options:</p>
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>How it works</th><th>Direction</th><th>Good for</th></tr>
+  <tr><td><strong>Polling</strong></td><td>Client asks every N seconds</td><td>Client asks</td><td>Simple, rarely changing data</td></tr>
+  <tr><td><strong>Long polling</strong></td><td>Server holds each request until it has news, then the client asks again</td><td>Client asks</td><td>A fallback when nothing else gets through</td></tr>
+  <tr><td><strong>SSE</strong></td><td>One long HTTP response; the server writes events into it</td><td>Server → client</td><td>Feeds, notifications, progress, streaming AI text</td></tr>
+  <tr><td><strong>WebSocket</strong></td><td>HTTP upgrade, then a two-way framed protocol over the same TCP connection</td><td>Both ways</td><td>Chat, games, collaborative editing</td></tr>
+  <tr><td><strong>WebTransport</strong></td><td>Many streams plus unreliable datagrams over HTTP/3 (QUIC)</td><td>Both ways</td><td>Games and media where a late packet is worse than a lost one; browser support still growing</td></tr>
+</table>
+</div>
+<h3>What you gain and what you give up compared with SSE</h3>
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>SSE</th><th>WebSocket</th></tr>
+  <tr><td>Client → server</td><td>A separate <code>POST</code> per message</td><td>Same connection, a few bytes per message</td></tr>
+  <tr><td>Data types</td><td>UTF-8 text only</td><td>Text or binary</td></tr>
+  <tr><td>Reconnect</td><td>Automatic, with <code>Last-Event-ID</code></td><td><strong>You write it yourself</strong></td></tr>
+  <tr><td>Proxies, auth, CORS</td><td>Normal HTTP rules</td><td>Needs upgrade support; no CORS, so you check <code>Origin</code> yourself</td></tr>
+</table>
+</div>
+<div class="callout tip">
+  <span class="label">Rule of thumb</span>
+  <p>If the server talks much more than the client, stay with SSE: it is simpler and reconnects for free. Use WebSocket when <strong>both sides send often</strong> and latency matters.</p>
+</div>
+
+<!-- 3 -->
+<h2 id="how"><span class="num">3</span>How one connection works</h2>
+<p>This is the full lifecycle of one WebSocket connection:</p>
+
+<div class="seq" aria-label="Sequence diagram of a WebSocket connection">
+  <div class="lanes"><span>Browser</span><span>Server</span></div>
+  <div class="row right"><span class="lbl">GET /ws<br>Upgrade: websocket</span><span class="arrow"></span></div>
+  <div class="row left"><span class="arrow"></span><span class="lbl">101 Switching Protocols</span></div>
+  <div class="gap">— no longer HTTP: frames in both directions —</div>
+  <div class="row right"><span class="lbl">Text "hello"</span><span class="arrow"></span></div>
+  <div class="row left"><span class="arrow"></span><span class="lbl">Text "welcome, ana"</span></div>
+  <div class="row left"><span class="arrow"></span><span class="lbl">Text "bo joined"</span></div>
+  <div class="row left"><span class="arrow"></span><span class="lbl">Ping</span></div>
+  <div class="row right"><span class="lbl">Pong</span><span class="arrow"></span></div>
+  <div class="gap">— someone decides to leave —</div>
+  <div class="row right"><span class="lbl">Close 1000</span><span class="arrow"></span></div>
+  <div class="row left"><span class="arrow"></span><span class="lbl">Close 1000</span></div>
+  <div class="gap">server closes the TCP connection</div>
+</div>
+
+<p>Three phases: an HTTP <strong>handshake</strong>, then any number of <strong>messages</strong> in both directions, then a <strong>closing handshake</strong>. The next three sections cover each phase.</p>
+
+<!-- 4 -->
+<h2 id="handshake"><span class="num">4</span>The handshake</h2>
+<p>A WebSocket begins as an ordinary HTTP/1.1 <code>GET</code> that asks the server to switch protocols:</p>
+<pre><code>GET /ws HTTP/1.1
+Host: localhost:3000
+Upgrade: websocket                          <span class="c">← "please switch to WebSocket"</span>
+Connection: Upgrade
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ== <span class="c">← 16 random bytes, base64</span>
+Sec-WebSocket-Version: 13                   <span class="c">← always 13</span>
+Origin: http://localhost:3000               <span class="c">← which page opened it</span></code></pre>
+<p>If the server agrees, it answers with status <strong>101</strong>:</p>
+<pre><code>HTTP/1.1 101 Switching Protocols
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo= <span class="c">← proof, computed from the key</span></code></pre>
+<p>From the next byte on, the TCP connection carries WebSocket frames. There is no more HTTP on it.</p>
+
+<h3>Where the accept value comes from</h3>
+<p>The server glues a fixed, public GUID onto the client's key, takes the SHA-1 hash, and base64-encodes it:</p>
+<pre><code>Sec-WebSocket-Accept = base64( SHA1( key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11" ) )</code></pre>
+<div class="callout warn">
+  <span class="label">This is not security</span>
+  <p>The GUID is public and SHA-1 is not secret. The check only proves the server really speaks WebSocket and isn't a plain HTTP server that echoed headers back by accident. Security comes from TLS (<code>wss://</code>) and from checking <code>Origin</code> and auth (section 10).</p>
+</div>
+
+<h3>Try it: compute an accept value</h3>
+<p>Type any key. The default is the example key from the RFC, which must produce <code>s3pPLMBiTxaQ9kYGzzhZRbK+xOo=</code>.</p>
+<div class="play">
+  <label for="hs-key">Sec-WebSocket-Key</label>
+  <input id="hs-key" class="wide" type="text" value="dGhlIHNhbXBsZSBub25jZQ==" spellcheck="false">
+  <p class="result" style="margin:12px 0 0"><span class="muted">Sec-WebSocket-Accept:</span> <strong id="hs-out"></strong></p>
+</div>
+
+<h3>Other handshake headers you will meet</h3>
+<div class="table-wrap">
+<table>
+  <tr><th>Header</th><th>Meaning</th></tr>
+  <tr><td><code>Sec-WebSocket-Protocol</code></td><td>The client offers application protocols, such as <code>chat.v1</code>; the server picks one. Optional.</td></tr>
+  <tr><td><code>Sec-WebSocket-Extensions</code></td><td>Negotiates extras like <code>permessage-deflate</code> compression. Optional.</td></tr>
+  <tr><td><code>Cookie</code></td><td>Sent automatically, like any request to that site. Often used for auth.</td></tr>
+</table>
+</div>
+<div class="callout">
+  <span class="label">Why start with HTTP at all?</span>
+  <p>Because then WebSocket goes through the same ports (80 and 443), TLS certificates, cookies and reverse proxies as normal web traffic. A brand-new TCP protocol on its own port would be blocked by many firewalls.</p>
+</div>
+
+<!-- 5 -->
+<h2 id="frames"><span class="num">5</span>Frames: the wire format</h2>
+<p>After the handshake, every byte belongs to a <strong>frame</strong>. A frame is a small header followed by the payload. The first two bytes are always there; the rest depends on the message size and who is sending.</p>
+
+<figure>
+<svg viewBox="0 0 720 300" role="img" aria-label="WebSocket frame layout: a 2-byte base header, then optional extended length and masking key, then the payload">
+  <text class="tm" x="10" y="12">Base header: always 2 bytes</text>
+  <path class="line" d="M12 46 V38 H357 V46"/>
+  <path class="line" d="M363 46 V38 H708 V46"/>
+  <text class="tm" x="185" y="33" text-anchor="middle">Byte 0</text>
+  <text class="tm" x="535" y="33" text-anchor="middle">Byte 1</text>
+
+  <rect class="box" x="10" y="52" width="80" height="70"/>
+  <text class="tb" x="50" y="78" text-anchor="middle">FIN</text>
+  <text class="tm" x="50" y="96" text-anchor="middle">1 bit</text>
+  <text class="tm" x="50" y="112" text-anchor="middle">1 = final</text>
+
+  <rect class="box" x="90" y="52" width="110" height="70"/>
+  <text class="tb" x="145" y="78" text-anchor="middle">RSV1–3</text>
+  <text class="tm" x="145" y="96" text-anchor="middle">3 bits</text>
+  <text class="tm" x="145" y="112" text-anchor="middle">for extensions</text>
+
+  <rect class="hl" x="200" y="52" width="160" height="70"/>
+  <text class="tb" x="280" y="78" text-anchor="middle">Opcode</text>
+  <text class="tm" x="280" y="96" text-anchor="middle">4 bits</text>
+  <text class="tm" x="280" y="112" text-anchor="middle">text, binary, close…</text>
+
+  <rect class="box" x="360" y="52" width="90" height="70"/>
+  <text class="tb" x="405" y="78" text-anchor="middle">MASK</text>
+  <text class="tm" x="405" y="96" text-anchor="middle">1 bit</text>
+  <text class="tm" x="405" y="112" text-anchor="middle">1 = masked</text>
+
+  <rect class="hl" x="450" y="52" width="260" height="70"/>
+  <text class="tb" x="580" y="78" text-anchor="middle">Payload length</text>
+  <text class="tm" x="580" y="96" text-anchor="middle">7 bits</text>
+  <text class="tm" x="580" y="112" text-anchor="middle">0–125, or 126 / 127 = "look further"</text>
+
+  <text class="tm" x="10" y="164">Then, depending on length and direction</text>
+  <rect class="dash" x="10" y="176" width="200" height="70"/>
+  <text class="tb" x="110" y="202" text-anchor="middle">Extended length</text>
+  <text class="tm" x="110" y="220" text-anchor="middle">0, 2 or 8 bytes</text>
+  <text class="tm" x="110" y="236" text-anchor="middle">when length says 126 or 127</text>
+
+  <rect class="dash" x="210" y="176" width="170" height="70"/>
+  <text class="tb" x="295" y="202" text-anchor="middle">Masking key</text>
+  <text class="tm" x="295" y="220" text-anchor="middle">0 or 4 bytes</text>
+  <text class="tm" x="295" y="236" text-anchor="middle">client → server only</text>
+
+  <rect class="box" x="380" y="176" width="330" height="70"/>
+  <text class="tb" x="545" y="202" text-anchor="middle">Payload</text>
+  <text class="tm" x="545" y="220" text-anchor="middle">the message bytes</text>
+  <text class="tm" x="545" y="236" text-anchor="middle">XOR-masked when MASK = 1</text>
+
+  <text class="tm" x="10" y="280">Dashed parts appear only in some frames. A short message from the server is just 2 header bytes, then the payload.</text>
+</svg>
+<figcaption>Read left to right, in the order bytes arrive. The receiver must read byte 1 before it knows how many more header bytes follow.</figcaption>
+</figure>
+
+<h3>Opcodes: what kind of frame is this?</h3>
+<div class="table-wrap">
+<table>
+  <tr><th>Opcode</th><th>Name</th><th>Meaning</th></tr>
+  <tr><td><code>0x1</code></td><td>Text</td><td>A UTF-8 text message (most JSON apps use only this)</td></tr>
+  <tr><td><code>0x2</code></td><td>Binary</td><td>Raw bytes: images, protobuf, game state</td></tr>
+  <tr><td><code>0x0</code></td><td>Continuation</td><td>The next piece of a message split into several frames</td></tr>
+  <tr><td><code>0x8</code></td><td>Close</td><td>"I want to close", with an optional code and reason</td></tr>
+  <tr><td><code>0x9</code></td><td>Ping</td><td>"Are you still there?"</td></tr>
+  <tr><td><code>0xA</code></td><td>Pong</td><td>"Yes." The answer to a ping</td></tr>
+</table>
+</div>
+
+<h3>How long is the payload?</h3>
+<p>The 7-bit length field has a trick to stay small for small messages:</p>
+<div class="table-wrap">
+<table>
+  <tr><th>Payload size</th><th>Length field says</th><th>Header from server</th><th>Header from browser</th></tr>
+  <tr><td>0–125 bytes</td><td>The size itself</td><td>2 bytes</td><td>6 bytes</td></tr>
+  <tr><td>126–65,535 bytes</td><td><code>126</code>, then 2 more bytes hold the size</td><td>4 bytes</td><td>8 bytes</td></tr>
+  <tr><td>65,536 bytes and up</td><td><code>127</code>, then 8 more bytes hold the size</td><td>10 bytes</td><td>14 bytes</td></tr>
+</table>
+</div>
+<p>The browser's header is always 4 bytes longer because of the masking key.</p>
+
+<h3>Masking</h3>
+<p>Every frame from the <strong>browser to the server must be masked</strong>. Frames from the server must not be. The browser picks 4 random bytes for each frame and XORs the payload with them, byte by byte:</p>
+<pre><code>masked[i] = payload[i] XOR key[i % 4]</code></pre>
+<p>The server does the same XOR again to get the original bytes back, because XOR twice with the same key undoes itself.</p>
+<div class="callout warn">
+  <span class="label">Masking is not encryption</span>
+  <p>The key travels right next to the data. Masking exists to protect old, confused proxies: without it, a malicious page could make the browser send bytes that look like an HTTP request, and a proxy might cache a poisoned response. Because the page's script can't predict the mask, it can't control the bytes on the wire. Real privacy comes from <code>wss://</code>.</p>
+</div>
+
+<h3>Try it: build a frame byte by byte</h3>
+<p>Type a message and see the exact bytes that go on the wire. Switch "sent by" to compare a server frame with a masked browser frame. The default is the example from RFC 6455: the browser sending <code>Hello</code> with mask key <code>37 fa 21 3d</code>.</p>
+<div class="play">
+  <div class="controls">
+    <label>Frame type
+      <select id="fr-op">
+        <option value="1">Text (0x1)</option>
+        <option value="2">Binary (0x2), bytes of the text</option>
+        <option value="9">Ping (0x9)</option>
+        <option value="8">Close (0x8), code 1000 + reason</option>
+      </select>
+    </label>
+    <label>Sent by
+      <select id="fr-dir">
+        <option value="client">Browser (masked)</option>
+        <option value="server">Server (not masked)</option>
+      </select>
+    </label>
+    <label>Mask key <input id="fr-key" type="text" value="37 fa 21 3d" size="12" spellcheck="false"></label>
+  </div>
+  <label for="fr-msg">Payload text</label>
+  <input id="fr-msg" class="wide" type="text" value="Hello" spellcheck="false">
+  <div class="bytes" id="fr-bytes"></div>
+  <div id="fr-explain" class="muted" style="font-size:14px"></div>
+</div>
+<p>Try typing more than 125 characters and watch the extended length bytes appear.</p>
+
+<!-- 6 -->
+<h2 id="control"><span class="num">6</span>Messages, pings and closing</h2>
+<h3>Frames vs. messages</h3>
+<p>Your code works with <strong>messages</strong>; the protocol moves <strong>frames</strong>. Usually one message is one frame with <code>FIN = 1</code>. A sender can also split a big message into pieces: a first Text or Binary frame with <code>FIN = 0</code>, then Continuation frames, the last one with <code>FIN = 1</code>. This is called <em>fragmentation</em>. Libraries like <code>tungstenite</code> put the pieces back together, so you rarely see it.</p>
+<ul>
+  <li>Control frames (Close, Ping, Pong) can arrive <strong>between</strong> the pieces of a big message, so a heartbeat is never stuck behind a large upload.</li>
+  <li>Control frames are small (at most 125 bytes) and are never split.</li>
+  <li>A text message must be valid UTF-8 once it is put back together.</li>
+</ul>
+
+<h3>Ping and pong</h3>
+<p>Either side can send a Ping. The other side must answer with a Pong carrying the same bytes. Servers use this as a <strong>heartbeat</strong>: send a Ping every 20–30 seconds, and if nothing comes back in time, the client is gone.</p>
+<div class="callout">
+  <span class="label">Who answers pings?</span>
+  <p>Browsers answer server pings automatically, and so does <code>tungstenite</code> in Rust. But browser JavaScript <strong>cannot send</strong> a Ping, so a browser app that wants its own heartbeat sends a normal message such as <code>{"type":"ping"}</code>.</p>
+</div>
+
+<h3>The closing handshake</h3>
+<ol>
+  <li>One side sends a <strong>Close</strong> frame with a status code and an optional short reason.</li>
+  <li>It stops sending data, but keeps reading.</li>
+  <li>The other side answers with its own Close frame.</li>
+  <li>The server closes the TCP connection.</li>
+</ol>
+<p>Status codes you will actually see:</p>
+<div class="table-wrap">
+<table>
+  <tr><th>Code</th><th>Name</th><th>When</th></tr>
+  <tr><td><code>1000</code></td><td>Normal Closure</td><td>Everything is fine; we're done</td></tr>
+  <tr><td><code>1001</code></td><td>Going Away</td><td>Server is shutting down, or the user left the page</td></tr>
+  <tr><td><code>1002</code></td><td>Protocol Error</td><td>The other side broke the rules, e.g. an unmasked browser frame</td></tr>
+  <tr><td><code>1006</code></td><td>Abnormal Closure</td><td>Never sent on the wire. Reported locally when the connection died <strong>without</strong> a Close frame</td></tr>
+  <tr><td><code>1008</code></td><td>Policy Violation</td><td>Generic "you broke our rules"</td></tr>
+  <tr><td><code>1009</code></td><td>Message Too Big</td><td>The message is over the receiver's size limit</td></tr>
+  <tr><td><code>1011</code></td><td>Internal Error</td><td>The server hit a bug</td></tr>
+  <tr><td><code>4000</code>–<code>4999</code></td><td>Yours</td><td>Free for your app, e.g. <code>4001</code> = "login expired"</td></tr>
+</table>
+</div>
+<div class="callout tip">
+  <span class="label">Reading 1006 in your logs</span>
+  <p>1006 means the TCP connection dropped with no goodbye: a crash, Wi-Fi loss, or a proxy that closed an idle connection. If it happens at exactly 60 seconds of silence, suspect a proxy timeout (section 11).</p>
+</div>
+
+<!-- 7 -->
+<h2 id="client"><span class="num">7</span>The client: the browser API</h2>
+<p>Browsers have a built-in client called <code>WebSocket</code>. There is nothing to install:</p>
+<p class="file">static/index.html (script part)</p>
+<pre><code>const ws = new WebSocket("ws://localhost:3000/ws");  <span class="c">// wss:// in production</span>
+
+ws.onopen = () =&gt; {
+  ws.send(JSON.stringify({ type: "join", name: "ana" }));
+};
+
+ws.onmessage = (e) =&gt; {
+  <span class="c">// e.data is a string for text frames, a Blob for binary frames</span>
+  const msg = JSON.parse(e.data);
+  console.log(msg);
+};
+
+ws.onclose = (e) =&gt; {
+  console.log("closed", e.code, e.reason, e.wasClean);
+};
+
+ws.onerror = () =&gt; {
+  <span class="c">// Has no details on purpose. A close event always follows.</span>
+};
+
+<span class="c">// When you're done:</span>
+<span class="c">// ws.close(1000, "bye");</span></code></pre>
+
+<h3>Connection states</h3>
+<div class="table-wrap">
+<table>
+  <tr><th><code>ws.readyState</code></th><th>Meaning</th></tr>
+  <tr><td><code>0</code> CONNECTING</td><td>The handshake is in progress. <code>send()</code> throws here.</td></tr>
+  <tr><td><code>1</code> OPEN</td><td>Connected; you can send and receive</td></tr>
+  <tr><td><code>2</code> CLOSING</td><td>The closing handshake has started</td></tr>
+  <tr><td><code>3</code> CLOSED</td><td>Done for good. A WebSocket object never reopens.</td></tr>
+</table>
+</div>
+
+<div class="callout warn">
+  <span class="label">Four things that surprise people coming from SSE</span>
+  <ul>
+    <li><strong>No automatic reconnect.</strong> When the connection drops, it stays dropped. Create a new <code>WebSocket</code> yourself, waiting longer each time (1 s, 2 s, 4 s… up to about 30 s) plus a bit of randomness, so a server restart doesn't get every client back at the same instant.</li>
+    <li><strong>No resume.</strong> Nothing like <code>Last-Event-ID</code>. Messages sent while you were disconnected are lost unless your app adds message ids and a "send me everything after id X" message.</li>
+    <li><strong>No custom headers.</strong> You can't set <code>Authorization</code>. Use a cookie, a short-lived token in the URL, or send the token in the first message.</li>
+    <li><strong><code>send()</code> never waits.</strong> Data queues inside the browser. Check <code>ws.bufferedAmount</code> before sending lots of data.</li>
+  </ul>
+</div>
+
+<h3>Debugging without a browser</h3>
+<p><a href="https://github.com/vi/websocat"><code>websocat</code></a> is <code>curl</code> for WebSockets. Every line you type is sent as a text message, and every message received is printed:</p>
+<pre><code>brew install websocat
+websocat ws://127.0.0.1:3000/ws</code></pre>
+<p>In the browser, open DevTools → Network → click the <code>ws</code> request → <strong>Messages</strong> tab to see every frame in both directions.</p>
+
+<!-- 8 -->
+<h2 id="rust"><span class="num">8</span>The server: Rust + Axum</h2>
+<p>Almost every Rust WebSocket library sits on <code>tungstenite</code>. Axum wraps it in an extractor, so WebSocket routes live next to your normal HTTP routes and share the same state.</p>
+<div class="table-wrap">
+<table>
+  <tr><th>Crate</th><th>Use it when</th></tr>
+  <tr><td><code>axum::extract::ws</code></td><td>You have an Axum app. <strong>This guide uses it.</strong></td></tr>
+  <tr><td><code>tokio-tungstenite</code></td><td>A WebSocket server or client with no HTTP framework</td></tr>
+  <tr><td><code>tungstenite</code></td><td>The protocol itself, with blocking I/O; good for reading the source</td></tr>
+  <tr><td><code>fastwebsockets</code></td><td>Maximum speed, and you're happy handling frames yourself</td></tr>
+</table>
+</div>
+
+<h3>Dependencies</h3>
+<p class="file">Cargo.toml</p>
+<pre><code>[dependencies]
+axum = { version = "0.8", features = ["ws"] }   <span class="c">← the "ws" feature is off by default</span>
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"</code></pre>
+
+<h3>The building blocks</h3>
+<div class="table-wrap">
+<table>
+  <tr><th>Type</th><th>What it is</th></tr>
+  <tr><td><code>WebSocketUpgrade</code></td><td>An extractor for the handshake request. You call <code>.on_upgrade(callback)</code> on it and return it as the response (the 101).</td></tr>
+  <tr><td><code>WebSocket</code></td><td>The open connection, handed to your callback. <code>recv()</code> to read, <code>send()</code> to write.</td></tr>
+  <tr><td><code>Message</code></td><td>An enum: <code>Text</code>, <code>Binary</code>, <code>Ping</code>, <code>Pong</code>, <code>Close</code></td></tr>
+</table>
+</div>
+
+<h3>Example 1: an echo server</h3>
+<p>The smallest useful WebSocket server sends every text message back:</p>
+<p class="file">src/main.rs</p>
+<pre><code>use axum::{
+    extract::ws::{Message, WebSocket, WebSocketUpgrade},
+    response::IntoResponse,
+    routing::get,
+    Router,
+};
+
+<span class="c">// Phase 1: still HTTP. Accept the upgrade and say what to run afterwards.</span>
+async fn ws_handler(ws: WebSocketUpgrade) -&gt; impl IntoResponse {
+    ws.on_upgrade(handle_socket)
+}
+
+<span class="c">// Phase 2: a real WebSocket. One call per connected client.</span>
+async fn handle_socket(mut socket: WebSocket) {
+    while let Some(Ok(msg)) = socket.recv().await {
+        match msg {
+            Message::Text(text) =&gt; {
+                let reply = format!("echo: {text}");
+                if socket.send(Message::Text(reply.into())).await.is_err() {
+                    break; <span class="c">// client is gone</span>
+                }
+            }
+            Message::Close(_) =&gt; break,
+            _ =&gt; {} <span class="c">// pings are answered for you</span>
+        }
+    }
+    <span class="c">// Returning drops the socket and ends the connection.</span>
+}
+
+#[tokio::main]
+async fn main() {
+    let app = Router::new().route("/ws", get(ws_handler));
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await.unwrap();
+    println!("listening on ws://127.0.0.1:3000/ws");
+    axum::serve(listener, app).await.unwrap();
+}</code></pre>
+<p>Run it with <code>cargo run</code>, then <code>websocat ws://127.0.0.1:3000/ws</code> and type a line.</p>
+
+<div class="callout">
+  <span class="label">Two phases, two jobs</span>
+  <p><code>ws_handler</code> runs while the request is <strong>still HTTP</strong>, so it can reject a client with a normal status like <code>401</code> or <code>403</code>. This is where auth and <code>Origin</code> checks go. Once <code>on_upgrade</code> runs, the only way to refuse is a Close frame.</p>
+</div>
+
+<h3>Text messages in Axum 0.8</h3>
+<p>In Axum 0.8, <code>Message::Text</code> holds a <code>Utf8Bytes</code>, not a <code>String</code>. Convert with <code>.into()</code> when sending (<code>Message::Text(my_string.into())</code>) and with <code>.as_str()</code> or <code>.to_string()</code> when reading.</p>
+
+<!-- 9 -->
+<h2 id="broadcast"><span class="num">9</span>Talking to many clients</h2>
+<p>The echo server talks to each client alone. A chat room needs <strong>one message to reach everyone</strong>. The tool is the same as in the SSE chatroom: a Tokio <strong>broadcast channel</strong>. What's new is that each connection now both reads and writes, so it gets <strong>two tasks</strong>.</p>
+
+<figure>
+<svg viewBox="0 0 720 300" role="img" aria-label="Each client gets a reader task and a writer task inside handle_socket; a shared broadcast channel joins all connections">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <rect class="zone" x="190" y="20" width="300" height="250" rx="10"/>
+  <text class="tb" x="206" y="44">handle_socket(), one per client</text>
+  <text class="tm" x="206" y="256">tokio::select! stops both tasks together</text>
+
+  <rect class="box" x="10" y="70" width="120" height="160" rx="8"/>
+  <text class="tb" x="70" y="96" text-anchor="middle">Browser</text>
+  <text class="mono" x="24" y="124">ws.send()</text>
+  <text class="mono" x="24" y="196">onmessage</text>
+
+  <rect class="box" x="206" y="64" width="268" height="70" rx="8"/>
+  <text class="tb" x="340" y="90" text-anchor="middle">Reader task</text>
+  <text class="mono" x="340" y="108" text-anchor="middle">receiver.next() loop</text>
+  <text class="mono" x="340" y="124" text-anchor="middle">Text → tx.send(text)</text>
+
+  <rect class="box" x="206" y="154" width="268" height="70" rx="8"/>
+  <text class="tb" x="340" y="180" text-anchor="middle">Writer task</text>
+  <text class="mono" x="340" y="198" text-anchor="middle">rx.recv() loop</text>
+  <text class="mono" x="340" y="214" text-anchor="middle">sender.send(Message::Text)</text>
+
+  <rect class="hl" x="550" y="90" width="160" height="90" rx="8"/>
+  <text class="tb" x="630" y="116" text-anchor="middle">broadcast channel</text>
+  <text class="tm" x="630" y="136" text-anchor="middle">every rx gets a copy</text>
+  <text class="tm" x="630" y="152" text-anchor="middle">capacity 100</text>
+  <text class="tm" x="630" y="168" text-anchor="middle">Lagged(n) if behind</text>
+
+  <rect class="dash" x="550" y="210" width="160" height="56" rx="8"/>
+  <text class="tb" x="630" y="234" text-anchor="middle">Other connections</text>
+  <text class="tm" x="630" y="252" text-anchor="middle">each with its own rx</text>
+
+  <path class="line" d="M130 100 H204" marker-end="url(#ah)"/>
+  <text class="tm" x="160" y="92" text-anchor="middle">frames in</text>
+  <path class="line" d="M206 190 H132" marker-end="url(#ah)"/>
+  <text class="tm" x="160" y="182" text-anchor="middle">frames out</text>
+  <path class="line" d="M474 100 H512 V120 H548" marker-end="url(#ah)"/>
+  <text class="mono" x="512" y="90" text-anchor="middle">tx.send</text>
+  <path class="line" d="M550 160 H512 V190 H476" marker-end="url(#ah)"/>
+  <text class="mono" x="512" y="208" text-anchor="middle">rx.recv</text>
+  <path class="line" d="M630 180 V208" marker-end="url(#ah)"/>
+</svg>
+<figcaption>A message goes browser → reader task → broadcast → every writer task → every browser, including the sender's own.</figcaption>
+</figure>
+
+<p class="file">src/main.rs</p>
+<pre><code>use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        State,
+    },
+    response::IntoResponse,
+    routing::get,
+    Router,
+};
+use futures::{SinkExt, StreamExt};
+use tokio::sync::broadcast;
+
+#[derive(Clone)]
+struct AppState {
+    tx: broadcast::Sender&lt;String&gt;,
+}
+
+#[tokio::main]
+async fn main() {
+    let (tx, _rx) = broadcast::channel(100); <span class="c">// buffer up to 100 messages</span>
+    let app = Router::new()
+        .route("/ws", get(ws_handler))
+        .with_state(AppState { tx });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await.unwrap();
+    axum::serve(listener, app).await.unwrap();
+}
+
+async fn ws_handler(ws: WebSocketUpgrade, State(state): State&lt;AppState&gt;) -&gt; impl IntoResponse {
+    ws.max_message_size(64 * 1024) <span class="c">// refuse messages over 64 KiB</span>
+        .on_upgrade(move |socket| handle_socket(socket, state))
+}
+
+async fn handle_socket(socket: WebSocket, state: AppState) {
+    <span class="c">// Split one socket into a write half (Sink) and a read half (Stream).</span>
+    let (mut sender, mut receiver) = socket.split();
+    let mut rx = state.tx.subscribe();
+
+    <span class="c">// Writer task: room broadcast → this client.</span>
+    let mut send_task = tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(text) =&gt; {
+                    if sender.send(Message::Text(text.into())).await.is_err() {
+                        break; <span class="c">// client is gone</span>
+                    }
+                }
+                <span class="c">// This client fell behind and missed some messages; skip ahead.</span>
+                Err(broadcast::error::RecvError::Lagged(_n)) =&gt; continue,
+                Err(broadcast::error::RecvError::Closed) =&gt; break,
+            }
+        }
+    });
+
+    <span class="c">// Reader task: this client → room broadcast.</span>
+    let tx = state.tx.clone();
+    let mut recv_task = tokio::spawn(async move {
+        while let Some(Ok(msg)) = receiver.next().await {
+            match msg {
+                Message::Text(text) =&gt; {
+                    let _ = tx.send(text.to_string());
+                }
+                Message::Close(_) =&gt; break,
+                _ =&gt; {}
+            }
+        }
+    });
+
+    <span class="c">// When either task ends, stop the other one too.</span>
+    tokio::select! {
+        _ = &amp;mut send_task =&gt; recv_task.abort(),
+        _ = &amp;mut recv_task =&gt; send_task.abort(),
+    }
+}</code></pre>
+
+<p>And a matching tiny browser page:</p>
+<p class="file">static/index.html</p>
+<pre><code>&lt;input id="msg" placeholder="type and press Enter"&gt;
+&lt;ul id="log"&gt;&lt;/ul&gt;
+&lt;script&gt;
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = (e) =&gt; {
+    const li = document.createElement("li");
+    li.textContent = e.data;
+    document.getElementById("log").append(li);
+  };
+
+  document.getElementById("msg").addEventListener("keydown", (e) =&gt; {
+    if (e.key !== "Enter") return;
+    ws.send(e.target.value);
+    e.target.value = "";
+  });
+&lt;/script&gt;</code></pre>
+<p>Serve that page from <code>/</code> as in the SSE chatroom, open two tabs, type in one, and watch it appear in both.</p>
+
+<div class="callout tip">
+  <span class="label">Compare with the SSE version</span>
+  <p>In SSE, messages went <strong>up</strong> with <code>POST /messages</code> and came <strong>down</strong> over <code>GET /stream</code>. Here both directions use one socket: <code>ws.send()</code> replaces the <code>fetch</code> call, and the reader task replaces the <code>POST</code> handler.</p>
+</div>
+
+<h3>Why it is shaped this way</h3>
+<ul>
+  <li><strong><code>split()</code></strong> gives the read half and the write half to separate tasks. A slow write never blocks reading, and waiting for input never blocks writing.</li>
+  <li><strong>The broadcast buffer is a safety valve.</strong> It holds 100 messages. A client that falls further behind gets <code>Lagged</code> and skips ahead, so one slow phone can't make the server's memory grow forever.</li>
+  <li><strong><code>select!</code> prevents leaks.</strong> Without it, when a client leaves, its writer task would keep waiting on the broadcast in a quiet room.</li>
+  <li><strong>Messages to one person</strong> (a private message, an error) need a per-client channel: give each connection an <code>mpsc</code> sender stored in a <code>HashMap</code> in the app state, and have the writer task <code>select!</code> over both receivers.</li>
+</ul>
+
+<!-- 10 -->
+<h2 id="security"><span class="num">10</span>Security</h2>
+<p>WebSocket skips some protections that HTTP gives you for free, so a few checks are your job.</p>
+
+<h3>Check the Origin header</h3>
+<p>Browsers do <strong>not</strong> apply CORS to WebSocket. Any website a user visits can open a socket to your server, and the browser sends your cookies along. This attack is called <strong>Cross-Site WebSocket Hijacking</strong>. The fix is to check <code>Origin</code> in the handshake handler, before upgrading:</p>
+<pre><code>use axum::{
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+    State(state): State&lt;AppState&gt;,
+) -&gt; Response {
+    let allowed = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|origin| origin == "http://127.0.0.1:3000");
+
+    if !allowed {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    ws.on_upgrade(move |socket| handle_socket(socket, state))
+}</code></pre>
+<p><code>websocat</code> and other non-browser clients send no <code>Origin</code> (or any value they like), so this check protects browser users, not your server from scripts. Use real auth for that.</p>
+
+<h3>The rest of the checklist</h3>
+<ul>
+  <li><strong>Use <code>wss://</code></strong> in production. It encrypts the traffic, and proxies are less likely to break a TLS connection.</li>
+  <li><strong>Authenticate before upgrading.</strong> Use a session cookie (plus the Origin check), a short-lived single-use token in the URL, or a login message as the first frame with a deadline of a few seconds.</li>
+  <li><strong>Re-check long connections.</strong> A socket can outlive the token that opened it. Close it with your own code, such as <code>4001</code>, when the session expires.</li>
+  <li><strong>Treat every message as untrusted input</strong>, like an HTTP body. Parse into typed structs with <code>serde</code>, reject unknown types, and rate-limit per connection.</li>
+  <li><strong>Limit message size.</strong> <code>tungstenite</code> allows 64 MiB per message by default. Most apps need a few KiB; set <code>max_message_size</code>.</li>
+</ul>
+
+<!-- 11 -->
+<h2 id="gotchas"><span class="num">11</span>Gotchas</h2>
+<div class="table-wrap">
+<table>
+  <tr><th>Problem</th><th>Why</th><th>Fix</th></tr>
+  <tr>
+    <td>Connections close with 1006 after about 60 s of silence</td>
+    <td>A proxy or load balancer closes idle connections (nginx's <code>proxy_read_timeout</code> defaults to 60 s)</td>
+    <td>Send a Ping every 20–30 s from the server, or raise the proxy timeout</td>
+  </tr>
+  <tr>
+    <td>Handshake fails behind nginx with 400 or a plain 200</td>
+    <td>The proxy doesn't forward the <code>Upgrade</code> headers</td>
+    <td><code>proxy_http_version 1.1;</code> <code>proxy_set_header Upgrade $http_upgrade;</code> <code>proxy_set_header Connection "upgrade";</code></td>
+  </tr>
+  <tr>
+    <td>Server memory grows with one slow client</td>
+    <td>An unbounded queue for that client keeps filling</td>
+    <td>Use bounded channels; drop old messages (<code>Lagged</code>) or disconnect the slow client</td>
+  </tr>
+  <tr>
+    <td>Dead clients stay "online" for minutes</td>
+    <td>TCP can take a very long time to notice a peer that vanished, such as a phone that lost signal</td>
+    <td>Heartbeat: Ping regularly and close if no Pong or other message arrives in time</td>
+  </tr>
+  <tr>
+    <td>Users miss messages after a Wi-Fi blip</td>
+    <td>WebSocket has no built-in resume</td>
+    <td>Give messages increasing ids; on reconnect the client sends the last id it saw and the server replays the rest</td>
+  </tr>
+  <tr>
+    <td>Messages don't reach users on another server</td>
+    <td>Each socket lives on one server; the broadcast channel is in memory</td>
+    <td>Add pub/sub between servers (Redis, NATS, Postgres <code>LISTEN/NOTIFY</code>)</td>
+  </tr>
+  <tr>
+    <td>Every deploy causes a reconnect storm</td>
+    <td>All clients reconnect at the same instant</td>
+    <td>On shutdown send Close <code>1001</code>; clients reconnect with backoff plus random jitter</td>
+  </tr>
+  <tr>
+    <td><code>send()</code> throws "Still in CONNECTING state"</td>
+    <td>You called it before the handshake finished</td>
+    <td>Send from <code>onopen</code>, or check <code>readyState === 1</code></td>
+  </tr>
+</table>
+</div>
+
+<!-- 12 -->
+<h2 id="cheat"><span class="num">12</span>Cheat sheet</h2>
+<h3>Handshake</h3>
+<pre><code>GET /ws  Upgrade: websocket  Sec-WebSocket-Key: &lt;nonce&gt;  Sec-WebSocket-Version: 13
+101      Sec-WebSocket-Accept: base64(SHA1(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))</code></pre>
+
+<h3>Frame</h3>
+<pre><code>byte 0:  FIN(1) RSV(3) OPCODE(4)       <span class="c">opcodes: 1 text, 2 binary, 0 continue, 8 close, 9 ping, A pong</span>
+byte 1:  MASK(1) LEN(7)                <span class="c">LEN 126 → +2 bytes, 127 → +8 bytes</span>
+[mask key: 4 bytes]                    <span class="c">browser → server only</span>
+payload                                <span class="c">masked[i] = data[i] ^ key[i % 4]</span></code></pre>
+
+<h3>Axum</h3>
+<pre><code><span class="c">// Cargo.toml: axum = { version = "0.8", features = ["ws"] }</span>
+async fn ws_handler(ws: WebSocketUpgrade) -&gt; impl IntoResponse {
+    ws.max_message_size(64 * 1024).on_upgrade(handle_socket)
+}
+
+socket.recv().await                     <span class="c">// Option&lt;Result&lt;Message, _&gt;&gt;</span>
+socket.send(Message::Text(s.into())).await
+let (mut sender, mut receiver) = socket.split();   <span class="c">// futures::StreamExt</span>
+
+<span class="c">// fan-out</span>
+let (tx, _) = broadcast::channel::&lt;String&gt;(100);
+let mut rx = tx.subscribe();</code></pre>
+
+<h3>Browser</h3>
+<pre><code>const ws = new WebSocket("wss://host/ws");
+ws.onopen    = () =&gt; ws.send("hi");
+ws.onmessage = e =&gt; e.data;
+ws.onclose   = e =&gt; e.code;     <span class="c">// 1000 normal, 1001 going away, 1006 dropped</span>
+ws.readyState;                  <span class="c">// 0 connecting, 1 open, 2 closing, 3 closed</span>
+ws.close(1000, "bye");</code></pre>
+
+<!-- 13 -->
+<h2 id="next"><span class="num">13</span>What to build next</h2>
+<p>A suggested path for this project. Each step adds one new idea, and together they rebuild the SSE chatroom on WebSocket:</p>
+<ol>
+  <li><strong>Echo.</strong> Build the echo server from section 8 and talk to it with <code>websocat</code>.</li>
+  <li><strong>Browser client.</strong> Serve an HTML page that connects, sends what you type, and logs what comes back. Watch the frames in DevTools.</li>
+  <li><strong>Broadcast.</strong> Build the two-tab chat from section 9.</li>
+  <li><strong>JSON messages.</strong> Define a <code>#[serde(tag = "type")]</code> enum with <code>Join</code>, <code>Chat</code> and <code>Leave</code>, and reject anything that doesn't parse.</li>
+  <li><strong>Heartbeat.</strong> Ping every 20 seconds from the server and close connections that don't answer.</li>
+  <li><strong>Reconnect and catch up.</strong> Give messages increasing ids and keep history. On reconnect, the client sends <code>{"type":"resume","after":42}</code> and the server replays what it missed. Test it by restarting the server.</li>
+  <li><strong>Harden.</strong> Add the Origin check, a message size limit, per-connection rate limiting, and graceful shutdown that sends Close <code>1001</code> to everyone.</li>
+</ol>
+<div class="callout tip">
+  <span class="label">Hint for step 5</span>
+  <p>Inside the writer task, wait on two things at once: <code>tokio::select!</code> over <code>rx.recv()</code> and <code>interval.tick()</code> from <code>tokio::time::interval(Duration::from_secs(20))</code>. On each tick, send <code>Message::Ping(Bytes::new())</code>. In the reader task, remember when you last heard anything from the client, and give up if it was too long ago.</p>
+</div>
+
+<!-- 14 -->
+<h2 id="glossary"><span class="num">14</span>Glossary</h2>
+<dl>
+  <dt>Handshake</dt><dd>The HTTP request and <code>101</code> response that turn a connection into a WebSocket.</dd>
+  <dt>Frame</dt><dd>The unit on the wire: a small header plus a payload.</dd>
+  <dt>Message</dt><dd>What your code sees: one frame, or several fragments joined together.</dd>
+  <dt>Opcode</dt><dd>4 bits in each frame that say what it is: text, binary, close, ping, pong or continuation.</dd>
+  <dt>Masking</dt><dd>XOR of browser-sent payloads with a random 4-byte key, to protect old proxies. Not encryption.</dd>
+  <dt>Control frame</dt><dd>Close, Ping or Pong. Small, never split, and allowed between fragments.</dd>
+  <dt>Subprotocol</dt><dd>An application protocol agreed during the handshake through <code>Sec-WebSocket-Protocol</code>.</dd>
+  <dt>Backpressure</dt><dd>What you do when a receiver can't keep up: slow down, drop messages, or disconnect.</dd>
+  <dt>CSWSH</dt><dd>Cross-Site WebSocket Hijacking: another website opening a socket to your server with the user's cookies.</dd>
+</dl>
+
+<footer>
+  Further reading: <a href="https://datatracker.ietf.org/doc/html/rfc6455">RFC 6455</a> (sections 1, 5 and 7 are the most readable); MDN's <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_servers">Writing WebSocket servers</a>, which walks through the handshake and frames byte by byte; the <a href="https://docs.rs/axum/latest/axum/extract/ws/index.html"><code>axum::extract::ws</code> docs</a> and the <a href="https://github.com/tokio-rs/axum/tree/main/examples">axum examples</a> (<code>websockets</code> and <code>chat</code>).
+</footer>
+
+</main>
+
+<script>
+  // ---------- Handshake: SHA-1 + base64, no dependencies ----------
+  function sha1(bytes) {
+    const ml = bytes.length * 8;
+    const withOne = bytes.length + 1;
+    const total = Math.ceil((withOne + 8) / 64) * 64;
+    const msg = new Uint8Array(total);
+    msg.set(bytes);
+    msg[bytes.length] = 0x80;
+    const view = new DataView(msg.buffer);
+    view.setUint32(total - 8, Math.floor(ml / 0x100000000));
+    view.setUint32(total - 4, ml >>> 0);
+    let h0 = 0x67452301, h1 = 0xefcdab89, h2 = 0x98badcfe, h3 = 0x10325476, h4 = 0xc3d2e1f0;
+    const w = new Uint32Array(80);
+    const rotl = (x, n) => (x << n) | (x >>> (32 - n));
+    for (let off = 0; off < total; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+      for (let i = 16; i < 80; i++) w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+      let a = h0, b = h1, c = h2, d = h3, e = h4;
+      for (let i = 0; i < 80; i++) {
+        let f, k;
+        if (i < 20) { f = (b & c) | (~b & d); k = 0x5a827999; }
+        else if (i < 40) { f = b ^ c ^ d; k = 0x6ed9eba1; }
+        else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8f1bbcdc; }
+        else { f = b ^ c ^ d; k = 0xca62c1d6; }
+        const t = (rotl(a, 5) + f + e + k + w[i]) >>> 0;
+        e = d; d = c; c = rotl(b, 30) >>> 0; b = a; a = t;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0; h4 = (h4 + e) >>> 0;
+    }
+    const out = new Uint8Array(20);
+    const ov = new DataView(out.buffer);
+    [h0, h1, h2, h3, h4].forEach((h, i) => ov.setUint32(i * 4, h));
+    return out;
+  }
+  function base64(bytes) {
+    let s = "";
+    bytes.forEach(b => s += String.fromCharCode(b));
+    return btoa(s);
+  }
+  const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+  function acceptFor(key) {
+    return base64(sha1(new TextEncoder().encode(key.trim() + GUID)));
+  }
+
+  // ---------- Frame builder ----------
+  function parseKey(text) {
+    const hex = text.replace(/[^0-9a-fA-F]/g, "");
+    if (hex.length !== 8) return null;
+    return Uint8Array.from(hex.match(/../g).map(h => parseInt(h, 16)));
+  }
+  function buildFrame(opcode, payload, maskKey) {
+    const parts = [];
+    const masked = !!maskKey;
+    const len = payload.length;
+    let lenField, ext = [];
+    if (len <= 125) lenField = len;
+    else if (len <= 0xffff) { lenField = 126; ext = [len >> 8, len & 0xff]; }
+    else {
+      lenField = 127;
+      ext = [0, 0, 0, 0, (len >>> 24) & 0xff, (len >>> 16) & 0xff, (len >>> 8) & 0xff, len & 0xff];
+    }
+    parts.push({ cls: "hdr", name: "FIN · opcode", bytes: [0x80 | opcode] });
+    parts.push({ cls: "hdr", name: "MASK · length", bytes: [(masked ? 0x80 : 0) | lenField] });
+    if (ext.length) parts.push({ cls: "hdr", name: "extended length", bytes: ext });
+    if (masked) parts.push({ cls: "key", name: "masking key", bytes: Array.from(maskKey) });
+    const body = Array.from(payload, (b, i) => masked ? b ^ maskKey[i % 4] : b);
+    if (body.length) parts.push({ cls: "pay", name: masked ? "payload (masked)" : "payload", bytes: body });
+    return { parts, lenField, ext, masked, len };
+  }
+
+  // ---------- Wire up the page ----------
+  const hex = b => b.toString(16).padStart(2, "0");
+  const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+  const hsKey = document.getElementById("hs-key");
+  const hsOut = document.getElementById("hs-out");
+  function renderHandshake() { hsOut.textContent = acceptFor(hsKey.value); }
+  hsKey.addEventListener("input", renderHandshake);
+  renderHandshake();
+
+  const frOp = document.getElementById("fr-op");
+  const frDir = document.getElementById("fr-dir");
+  const frKey = document.getElementById("fr-key");
+  const frMsg = document.getElementById("fr-msg");
+  const frBytes = document.getElementById("fr-bytes");
+  const frExplain = document.getElementById("fr-explain");
+  const OPNAMES = { 1: "Text", 2: "Binary", 8: "Close", 9: "Ping" };
+
+  function renderFrame() {
+    const opcode = Number(frOp.value);
+    const client = frDir.value === "client";
+    frKey.disabled = !client;
+    let payload = new TextEncoder().encode(frMsg.value);
+    if (opcode === 8) payload = Uint8Array.from([0x03, 0xe8, ...payload]); // 1000 big-endian + reason
+    const key = client ? parseKey(frKey.value) : null;
+    if (client && !key) {
+      frBytes.innerHTML = "";
+      frExplain.textContent = "The mask key must be exactly 4 bytes of hex, e.g. 37 fa 21 3d.";
+      return;
+    }
+    if ((opcode === 8 || opcode === 9) && payload.length > 125) {
+      frBytes.innerHTML = "";
+      frExplain.textContent = `Control frames carry at most 125 bytes; this payload is ${payload.length}. Shorten it.`;
+      return;
+    }
+    const f = buildFrame(opcode, payload, key);
+    const shown = 48;
+    frBytes.innerHTML = f.parts.map(p => {
+      const list = p.bytes.length > shown
+        ? p.bytes.slice(0, shown).map(hex).join(" ") + ` … (+${p.bytes.length - shown})`
+        : p.bytes.map(hex).join(" ");
+      return `<div class="byte-group ${p.cls}"><span class="name">${p.name}</span><span class="hex">${list}</span></div>`;
+    }).join("");
+    const headerLen = 2 + f.ext.length + (f.masked ? 4 : 0);
+    let lenText = f.lenField <= 125
+      ? `length field = ${f.lenField}, the real size`
+      : `length field = ${f.lenField}, so the next ${f.ext.length} bytes hold the size (${f.len})`;
+    frExplain.innerHTML =
+      `FIN = 1 (single frame) · opcode = 0x${opcode.toString(16)} (${OPNAMES[opcode]}) · ` +
+      `MASK = ${f.masked ? 1 : 0} · ${esc(lenText)}.<br>` +
+      `Header ${headerLen} bytes + payload ${f.len} bytes = <strong>${headerLen + f.len} bytes</strong> on the wire.` +
+      (opcode === 8 ? " The payload starts with <code>03 e8</code>: code 1000 in big-endian." : "");
+  }
+  [frOp, frDir, frKey, frMsg].forEach(el => el.addEventListener("input", renderFrame));
+  renderFrame();
+</script>
+</body>
+</html>
